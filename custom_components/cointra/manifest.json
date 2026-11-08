@@ -1,12 +1,19 @@
 {
   "domain": "cointra",
   "name": "Cointra Electric",
-  "version": "0.7.3",
+  "version": "0.7.4",
   "documentation": "https://github.com/MaxiBass/Integracion_Cointra_Estufas",
   "issue_tracker": "https://github.com/MaxiBass/Integracion_Cointra_Estufas/issues",
-  "requirements": ["icmplib==3.0.4"],
-  "codeowners": ["@MaxiBass"],
+  "requirements": [
+    "icmplib==3.0.4"
+  ],
+  "codeowners": [
+    "@MaxiBass"
+  ],
   "iot_class": "cloud_polling",
   "config_flow": true,
-  "integration_type": "hub"
+  "integration_type": "hub",
+  "loggers": [
+    "icmplib"
+  ]
 }

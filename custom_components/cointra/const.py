@@ -14,6 +14,12 @@ MODEL_CUENTA = "Cuenta cloud"
 # (5 minutos): un servidor que no contesta dejaría colgada la actualización.
 REQUEST_TIMEOUT = 30  # segundos
 
+# Espera antes del siguiente sondeo si la nube contesta 429 o 5xx sin decir
+# cuánto (Retry-After), y máximo aunque lo diga.
+RETRY_AFTER_429 = 300  # segundos
+RETRY_AFTER_5XX = 120  # segundos
+RETRY_AFTER_MAX = 3600  # segundos
+
 CONF_UPDATE_INTERVAL = "update_interval"
 DEFAULT_UPDATE_INTERVAL = 60  # segundos, refresco contra la nube de Cointra
 MIN_UPDATE_INTERVAL = 15  # por debajo de esto se arriesga rate-limit/bloqueo de cuenta
@@ -35,7 +41,10 @@ MODE_TO_PRESET = {
 }
 PRESET_TO_MODE = {v: k for k, v in MODE_TO_PRESET.items()}
 
-# Qué campo de temperatura corresponde a cada modo
+# Qué campo de temperatura corresponde a cada modo. El modo programa («P»)
+# no tiene uno propio: la consigna la marca el horario de la app (que alterna
+# entre confort y eco), así que en P no se muestra ni se cambia la
+# temperatura desde HA (DECISIONES §7.3).
 MODE_TEMP_FIELD = {
     "C": "TempComfort",
     "E": "TempEco",

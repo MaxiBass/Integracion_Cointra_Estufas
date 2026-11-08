@@ -1,8 +1,6 @@
 """Integración Cointra Electric para Home Assistant."""
 from __future__ import annotations
 
-import logging
-
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import CONF_PASSWORD, CONF_USERNAME, Platform
 from homeassistant.core import HomeAssistant
@@ -21,12 +19,12 @@ from .const import (
 from .coordinator import CointraCoordinator
 from .entity import cuenta_device_info
 
-_LOGGER = logging.getLogger(__name__)
+type CointraConfigEntry = ConfigEntry[CointraCoordinator]
 
 PLATFORMS = [Platform.CLIMATE, Platform.SWITCH, Platform.NUMBER, Platform.BINARY_SENSOR, Platform.BUTTON, Platform.SENSOR]
 
 
-async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
+async def async_setup_entry(hass: HomeAssistant, entry: CointraConfigEntry) -> bool:
     """Configura la integración a partir de una config entry (UI)."""
     session = async_get_clientsession(hass)
     api = CointraApiClient(
@@ -39,10 +37,11 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     coordinator = CointraCoordinator(hass, entry, api, update_interval, radiator_ips)
     await coordinator.async_config_entry_first_refresh()
 
-    hass.data.setdefault(DOMAIN, {})
-    hass.data[DOMAIN][entry.entry_id] = coordinator
+    entry.runtime_data = coordinator
 
-    entry.async_on_unload(entry.add_update_listener(_async_update_listener))
+    # Sin listener de actualización: las opciones recargan solas
+    # (OptionsFlowWithReload) y reconfigurar/reauth también
+    # (async_update_reload_and_abort). Con el listener, recargaba dos veces.
 
     # Primer ping inmediato para no esperar 5 min a tener disponibilidad real,
     # y después uno periódico cada PING_INTERVAL.
@@ -62,29 +61,21 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     return True
 
 
-async def _async_update_listener(hass: HomeAssistant, entry: ConfigEntry) -> None:
-    """Recarga la integración si se cambian las opciones (p. ej. intervalo o IPs)."""
-    await hass.config_entries.async_reload(entry.entry_id)
-
-
 async def async_remove_config_entry_device(
-    hass: HomeAssistant, entry: ConfigEntry, device: dr.DeviceEntry
+    hass: HomeAssistant, entry: CointraConfigEntry, device: dr.DeviceEntry
 ) -> bool:
     """Deja eliminar desde HA el dispositivo de un radiador que ya no está en la cuenta.
 
     Sin esto, un radiador dado de baja en la app dejaría su dispositivo y sus
     entidades como «no disponibles» sin forma de quitarlos.
     """
-    coordinator: CointraCoordinator | None = hass.data.get(DOMAIN, {}).get(entry.entry_id)
+    coordinator: CointraCoordinator | None = getattr(entry, "runtime_data", None)
     if coordinator is None:
         return False
     vivos = {(DOMAIN, entry.entry_id)} | {(DOMAIN, rid) for rid in coordinator.data or {}}
     return not device.identifiers & vivos
 
 
-async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
-    """Descarga la integración."""
-    unload_ok = await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
-    if unload_ok:
-        hass.data[DOMAIN].pop(entry.entry_id)
-    return unload_ok
+async def async_unload_entry(hass: HomeAssistant, entry: CointraConfigEntry) -> bool:
+    """Descarga la integración (HA borra `runtime_data`)."""
+    return await hass.config_entries.async_unload_platforms(entry, PLATFORMS)

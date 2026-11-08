@@ -6,20 +6,25 @@ justo después de volver a enchufar físicamente un radiador.
 """
 from __future__ import annotations
 
-import logging
+from typing import TYPE_CHECKING
 
 from homeassistant.components.button import ButtonEntity
-from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
+from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
+from homeassistant.const import EntityCategory
 
-from .const import DOMAIN
 from .entity import CointraRadiadorEntity
 
-_LOGGER = logging.getLogger(__name__)
+if TYPE_CHECKING:
+    from . import CointraConfigEntry
 
 
-async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, async_add_entities):
-    coordinator = hass.data[DOMAIN][entry.entry_id]
+async def async_setup_entry(
+    hass: HomeAssistant,
+    entry: CointraConfigEntry,
+    async_add_entities: AddConfigEntryEntitiesCallback,
+) -> None:
+    coordinator = entry.runtime_data
     entities = [
         CointraPingButton(coordinator, radiador_id)
         for radiador_id in coordinator.data.keys()
@@ -32,6 +37,7 @@ class CointraPingButton(CointraRadiadorEntity, ButtonEntity):
     """Fuerza un ping inmediato a todos los radiadores con IP configurada."""
 
     _attr_icon = "mdi:lan-check"
+    _attr_entity_category = EntityCategory.DIAGNOSTIC
     _attr_name = "Comprobar disponibilidad ahora"
 
     def __init__(self, coordinator, radiador_id: str):
@@ -47,5 +53,7 @@ class CointraPingButton(CointraRadiadorEntity, ButtonEntity):
     async def async_press(self) -> None:
         # Fuerza un ciclo de ping completo (afecta a todos los radiadores
         # con IP configurada, no solo a este; es barato y así se simplifica
-        # la lógica en vez de aislar un único host).
-        await self.coordinator.async_ping_all()
+        # la lógica en vez de aislar un único host). Solo recupera: un fallo
+        # aquí no suma para dar el radiador por caído (eso lo decide el
+        # ping periódico).
+        await self.coordinator.async_ping_all(contar_fallos=False)

@@ -16,16 +16,17 @@ atributo informativo aparte.
 """
 from __future__ import annotations
 
-import logging
+from typing import TYPE_CHECKING
 
 from homeassistant.components.switch import SwitchEntity
-from homeassistant.config_entries import ConfigEntry
+from homeassistant.const import EntityCategory
 from homeassistant.core import HomeAssistant
+from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
-from .const import DOMAIN
 from .entity import CointraRadiadorEntity
 
-_LOGGER = logging.getLogger(__name__)
+if TYPE_CHECKING:
+    from . import CointraConfigEntry
 
 # (campo_config, campo_status_informativo_o_None, nombre_amigable, icono)
 SWITCH_DEFS = [
@@ -35,8 +36,12 @@ SWITCH_DEFS = [
 ]
 
 
-async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, async_add_entities):
-    coordinator = hass.data[DOMAIN][entry.entry_id]
+async def async_setup_entry(
+    hass: HomeAssistant,
+    entry: CointraConfigEntry,
+    async_add_entities: AddConfigEntryEntitiesCallback,
+) -> None:
+    coordinator = entry.runtime_data
     entities = []
     for radiador_id in coordinator.data.keys():
         for campo, campo_status, nombre, icono in SWITCH_DEFS:
@@ -48,6 +53,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, async_add_e
 
 class CointraSwitch(CointraRadiadorEntity, SwitchEntity):
     """Interruptor genérico para un campo booleano de configuración de un radiador Cointra."""
+
+    _attr_entity_category = EntityCategory.CONFIG
 
     def __init__(self, coordinator, radiador_id: str, campo: str, campo_status: str | None, nombre: str, icono: str):
         super().__init__(coordinator, radiador_id)
@@ -71,13 +78,7 @@ class CointraSwitch(CointraRadiadorEntity, SwitchEntity):
         return {"detectado_ahora_mismo": bool(self._data.get(self._campo_status))}
 
     async def async_turn_on(self, **kwargs) -> None:
-        await self.coordinator.api.set_radiador(
-            self._radiador_id, [{"Campo": self._campo, "Valor": "true"}]
-        )
-        await self.coordinator.async_request_refresh()
+        await self._async_escribir([{"Campo": self._campo, "Valor": "true"}])
 
     async def async_turn_off(self, **kwargs) -> None:
-        await self.coordinator.api.set_radiador(
-            self._radiador_id, [{"Campo": self._campo, "Valor": "false"}]
-        )
-        await self.coordinator.async_request_refresh()
+        await self._async_escribir([{"Campo": self._campo, "Valor": "false"}])

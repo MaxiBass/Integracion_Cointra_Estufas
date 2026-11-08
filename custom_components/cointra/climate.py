@@ -1,23 +1,29 @@
 """Plataforma climate para los radiadores Cointra."""
 from __future__ import annotations
 
-import logging
+from typing import TYPE_CHECKING
 
 from homeassistant.components.climate import ClimateEntity
 from homeassistant.components.climate.const import ClimateEntityFeature, HVACAction, HVACMode
-from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import ATTR_TEMPERATURE, UnitOfTemperature
 from homeassistant.core import HomeAssistant
+from homeassistant.exceptions import ServiceValidationError
+from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
 from .api import formatear_valor
-from .const import DOMAIN, MODE_TEMP_FIELD, MODE_TO_PRESET, PRESET_TO_MODE
+from .const import MODE_TEMP_FIELD, MODE_TO_PRESET, PRESET_TO_MODE
 from .entity import CointraRadiadorEntity
 
-_LOGGER = logging.getLogger(__name__)
+if TYPE_CHECKING:
+    from . import CointraConfigEntry
 
 
-async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, async_add_entities):
-    coordinator = hass.data[DOMAIN][entry.entry_id]
+async def async_setup_entry(
+    hass: HomeAssistant,
+    entry: CointraConfigEntry,
+    async_add_entities: AddConfigEntryEntitiesCallback,
+) -> None:
+    coordinator = entry.runtime_data
     entities = [
         CointraRadiador(coordinator, radiador_id)
         for radiador_id in coordinator.data.keys()
@@ -31,6 +37,8 @@ class CointraRadiador(CointraRadiadorEntity, ClimateEntity):
     _attr_native_temperature_unit = UnitOfTemperature.CELSIUS
     _attr_hvac_modes = [HVACMode.HEAT, HVACMode.OFF]
     _attr_preset_modes = ["comfort", "eco", "antifrost", "program", "manual"]
+    # Siguen sin `native_` en HA 2026.11 (comprobado en climate/entity.py):
+    # solo las temperaturas de abajo cambiaron de nombre (DECISIONES §3.10).
     # TURN_ON / TURN_OFF: sin ellos HA no registra climate.turn_on/turn_off
     # para la entidad (desde 2025.1 ya no los da por buenos solo por tener
     # los modos heat y off).
@@ -76,33 +84,32 @@ class CointraRadiador(CointraRadiadorEntity, ClimateEntity):
 
     @property
     def native_target_temperature(self):
-        modo = self._data.get("IdModoActual", "C")
-        campo = MODE_TEMP_FIELD.get(modo, "TempComfort")
-        return self._data.get(campo)
+        # En programa («P») no hay una consigna fija: la marca el horario.
+        campo = MODE_TEMP_FIELD.get(self._data.get("IdModoActual", "C"))
+        return self._data.get(campo) if campo else None
 
     async def async_set_hvac_mode(self, hvac_mode: str) -> None:
         encendido = "true" if hvac_mode == HVACMode.HEAT else "false"
-        await self.coordinator.api.set_radiador(
-            self._radiador_id, [{"Campo": "Encendido", "Valor": encendido}]
-        )
-        await self.coordinator.async_request_refresh()
+        await self._async_escribir([{"Campo": "Encendido", "Valor": encendido}])
 
     async def async_set_preset_mode(self, preset_mode: str) -> None:
         modo = PRESET_TO_MODE.get(preset_mode, "C")
-        cambios = [
-            {"Campo": "IdModoActual", "Valor": modo},
-            {"Campo": "Encendido", "Valor": "true"},
-        ]
-        await self.coordinator.api.set_radiador(self._radiador_id, cambios)
-        await self.coordinator.async_request_refresh()
+        await self._async_escribir(
+            [
+                {"Campo": "IdModoActual", "Valor": modo},
+                {"Campo": "Encendido", "Valor": "true"},
+            ]
+        )
 
     async def async_set_temperature(self, **kwargs) -> None:
         temperature = kwargs.get(ATTR_TEMPERATURE)
         if temperature is None:
             return
-        modo = self._data.get("IdModoActual", "C")
-        campo = MODE_TEMP_FIELD.get(modo, "TempComfort")
-        await self.coordinator.api.set_radiador(
-            self._radiador_id, [{"Campo": campo, "Valor": formatear_valor(temperature)}]
-        )
-        await self.coordinator.async_request_refresh()
+        # La caché ya tiene el modo recién elegido (ver _async_escribir).
+        campo = MODE_TEMP_FIELD.get(self._data.get("IdModoActual", "C"))
+        if campo is None:
+            raise ServiceValidationError(
+                "En modo programa la temperatura la marca el horario de la app de "
+                "Cointra; cambia antes a confort, eco, antihielo o manual"
+            )
+        await self._async_escribir([{"Campo": campo, "Valor": formatear_valor(temperature)}])

@@ -367,6 +367,11 @@ estado se siguen llamando igual, así que paneles y automatizaciones no cambian.
 Esos nombres no existen en HA 2026.10 ni anteriores, por eso `hacs.json` pide
 2026.11.0 como mínimo y las pruebas pasaron a esa versión.
 
+`_attr_min_temp`, `_attr_max_temp` y `_attr_target_temperature_step` **no**
+cambian: en HA 2026.11.0 siguen con esos nombres (comprobado en
+`homeassistant/components/climate/entity.py`; no existen `native_min_temp`
+ni similares) y no dan aviso. No hay que tocarlos.
+
 ## 4. Decisiones de diseño no obvias
 
 ### 4.1. Migración de YAML (`configuration.yaml`) a `config_flow` con `ConfigEntry`
@@ -548,9 +553,11 @@ integración numérica dentro del `custom_component`.
 Hasta la 0.6.2 el repo tenía el código y este documento, pero no pruebas,
 ni icono que HA lea, ni diagnóstico, ni reconfigurar. Se puso al nivel de
 Riego, Matrículas y Omada IP Groups. Primero se escribieron las pruebas
-(`tests/test_cointra.py`: un HA 2026.9.4 real con una nube falsa en
-127.0.0.1 que imita §2 y §3) y se pasaron contra la 0.6.2: todos los fallos
-de §6.1 salieron en rojo antes de tocar el código.
+(`tests/test_cointra.py`: un HA real con una nube falsa en 127.0.0.1 que
+imita §2 y §3) y se pasaron contra la 0.6.2: todos los fallos de §6.1
+salieron en rojo antes de tocar el código. Entonces era HA 2026.9.4; desde la
+v0.7.3 (§3.10) las pruebas usan **2026.11.0**, el de casa, y la integración
+exige esa versión.
 
 ### 6.1. Fallos encontrados
 
@@ -638,6 +645,104 @@ entidades nuevas y dejaría huérfanas las viejas (las pruebas lo comprueban):
 - La entrada es la versión 1, con `data = {username, password,
   radiator_ips}` y `options = {update_interval}`; el `unique_id` es el
   correo en minúsculas. Cambiar esa forma obliga a escribir una migración.
+
+---
+
+## 7. Revisión de noviembre de 2026 (v0.7.4)
+
+Revisión de las siete integraciones del 08/11/2026. Cada arreglo tiene su
+prueba nueva en `tests/test_cointra.py`, y se comprobó que fallan con la
+0.7.3 (copiada aparte) y pasan con la 0.7.4.
+
+### 7.1. Varias renovaciones del token a la vez (crítico)
+
+Al caducar el token (cada ~20 min), el sondeo y cualquier entidad que
+escribiera a la vez entraban cada uno en `_ensure_token` y mandaban el
+**mismo** `refresh_token`. La nube lo invalida al usarlo, así que solo el
+primero refrescaba; los demás fallaban y hacían un login completo cada uno
+(en la prueba: 5 peticiones → 1 refresco y 8 logins). Con la nube a medias,
+un login fallido en ese momento podía acabar en un aviso de reautenticar.
+
+Ahora hay un `asyncio.Lock` (`_token_lock`) y, dentro, se vuelve a mirar si
+el token sigue caducado: quien esperaba lo encuentra ya renovado. Lo mismo
+tras un 401: solo hace login el primero; los demás ven que el token ya no es
+el rechazado y repiten con el nuevo. La caducidad se mide con
+`time.monotonic()` (un cambio de hora no la adelanta ni la retrasa).
+
+### 7.2. Errores al escribir y caché desfasada
+
+- Un fallo de la nube al cambiar algo (termostato, interruptor, número)
+  salía como `CointraApiError`, que HA muestra como «error inesperado» con
+  traza. Ahora es un `HomeAssistantError` con el nombre del radiador:
+  «La nube de Cointra no ha aceptado el cambio en «X»: …».
+- `set_temperature` elige el campo según el modo de la caché, y el refresco
+  tras escribir se agrupa (unos 10 s). Con `set_preset_mode` y
+  `set_temperature` seguidos (una automatización, una escena), la
+  temperatura se escribía en el campo del modo **anterior**. Ahora, tras
+  cada PUT correcto, se aplica el cambio a la caché
+  (`async_set_updated_data`) antes de pedir el refresco. De paso, HA
+  muestra el valor nuevo al momento.
+
+### 7.3. Modo programa («P»)
+
+`MODE_TEMP_FIELD` no tenía «P» y caía en `TempComfort`: en programa, HA
+enseñaba la consigna de confort como si fuera la actual, y cambiar la
+temperatura escribía en confort. No se sabe qué campo usa la app en P (no
+se miró en el APK): en programa la consigna la marca el horario, que alterna
+entre confort y eco. Decisión: en P la consigna sale vacía y
+`set_temperature` da `ServiceValidationError` («cambia antes a confort, eco,
+antihielo o manual»), sin escribir nada. Si un día se averigua qué hace la
+app, añadir el campo a `MODE_TEMP_FIELD`.
+
+### 7.4. Nube: credenciales, compañía, 429/5xx
+
+- **Solo `invalid_grant` / `invalid_client` son contraseña mala.** Antes
+  también cualquier 400/401/403 en el login, y un 401 del servidor (sin ese
+  campo) abría el aviso de reautenticar. Ahora es `CointraApiError` y se
+  reintenta. Sigue sin comprobarse contra la nube real que una contraseña
+  mala da `invalid_grant` (§6.1).
+- **`company` se conserva** si un refresco no la trae: antes pasaba a 0 y
+  los PUT siguientes iban con `idCia: 0`.
+- **429 y 5xx aplazan el siguiente sondeo** (`UpdateFailed(retry_after=…)`):
+  lo que diga `Retry-After`, o 300 s (429) y 120 s (5xx), con un máximo de
+  una hora. Solo afecta a la siguiente consulta; luego vuelve al intervalo
+  normal. No se ha visto nunca un 429 de esta nube (§5): es por si acaso.
+- Las respuestas de la nube se recortan a 200 caracteres en mensajes y
+  registro (un 5xx trae el volcado entero de ASP.NET).
+
+### 7.5. Recargas, ping y menores
+
+- **Opciones con `OptionsFlowWithReload`** y sin listener de actualización.
+  Las IPs van en `data` (forma de la entrada, §6.3), así que si solo cambian
+  las IPs el formulario pide la recarga él mismo; si cambia el intervalo,
+  la hace HA. Una recarga en cada caso (lo comprueban las pruebas).
+  Reconfigurar y reauth ya recargaban con `async_update_reload_and_abort`;
+  el listener sobraba. Con HA 2026.11 no se llegó a ver la doble recarga
+  (la prueba da 1 también con la 0.7.3), pero HA prohíbe mezclar el
+  listener con `OptionsFlowWithReload`.
+- `hass.data` → `entry.runtime_data`; `AddConfigEntryEntitiesCallback`.
+- **El botón «Comprobar disponibilidad ahora» ya no suma fallos**: antes,
+  pulsarlo dos veces con el radiador sin contestar lo daba por caído. Ahora
+  un ping bueno lo recupera y uno malo no cuenta; eso lo decide el ping
+  periódico.
+- **Se recuerda el modo de ping que funciona**: sin permiso para el ping
+  privilegiado, antes se probaba primero ese en cada ping (cada 5 min por
+  radiador).
+- La IP del radiador ya no sale en los INFO de «ahora está disponible» (el
+  registro se comparte al pedir ayuda).
+- «Error» no está disponible con la nube caída (era el de la última
+  lectura), como ya decía el README.
+- Categorías: interruptores y números en «Configuración»; «Error»,
+  «Conexión local», «Servidor Cointra» y el botón de ping en
+  «Diagnóstico». No cambian los `unique_id` ni los `entity_id`; sí que HA
+  deja de ponerlos en los paneles automáticos (los de casa son a mano).
+- Potencia estimada con `LimitePotencia` 0: 0 W (antes `or 100` lo tomaba
+  como 100 %).
+- `manifest.json`: `"loggers": ["icmplib"]`, para que el nivel de registro
+  de la integración incluya el de la librería de ping.
+- Las pruebas **fallan de verdad**: si falta Home Assistant en el venv es un
+  fallo (antes se saltaban y decían «Todo OK»), y cada prueba termina con un
+  `assert` de sus comprobaciones, así que también fallan con pytest.
 
 ---
 

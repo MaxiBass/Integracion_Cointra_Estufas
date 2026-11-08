@@ -9,25 +9,29 @@ en Home Assistant sobre este sensor de potencia (ver DECISIONES §4.7).
 """
 from __future__ import annotations
 
-import logging
+from typing import TYPE_CHECKING
 
 from homeassistant.components.sensor import (
     SensorDeviceClass,
     SensorEntity,
     SensorStateClass,
 )
-from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import UnitOfPower
 from homeassistant.core import HomeAssistant
+from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
-from .const import DOMAIN
 from .entity import CointraRadiadorEntity
 
-_LOGGER = logging.getLogger(__name__)
+if TYPE_CHECKING:
+    from . import CointraConfigEntry
 
 
-async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, async_add_entities):
-    coordinator = hass.data[DOMAIN][entry.entry_id]
+async def async_setup_entry(
+    hass: HomeAssistant,
+    entry: CointraConfigEntry,
+    async_add_entities: AddConfigEntryEntitiesCallback,
+) -> None:
+    coordinator = entry.runtime_data
     entities = [
         CointraPotenciaEstimadaSensor(coordinator, radiador_id)
         for radiador_id in coordinator.data.keys()
@@ -53,7 +57,10 @@ class CointraPotenciaEstimadaSensor(CointraRadiadorEntity, SensorEntity):
         if not self._calentando:
             return 0.0
         potencia_nominal = self._data.get("Potencia", 0) or 0
-        limite_pct = self._data.get("LimitePotencia", 100) or 100
+        # Un límite de 0 es 0 W, no el 100 %; solo sin dato se supone 100.
+        limite_pct = self._data.get("LimitePotencia")
+        if limite_pct is None:
+            limite_pct = 100
         return round(potencia_nominal * (limite_pct / 100), 1)
 
     @property

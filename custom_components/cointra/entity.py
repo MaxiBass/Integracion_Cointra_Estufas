@@ -2,12 +2,16 @@
 del dispositivo de la cuenta de Cointra."""
 from __future__ import annotations
 
+from typing import Any
+
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import CONF_USERNAME
+from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers.device_registry import DeviceEntryType, DeviceInfo
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
+from .api import CointraApiError
 from .const import DOMAIN, MANUFACTURER, MODEL_CUENTA, MODEL_RADIADOR
 from .coordinator import CointraCoordinator
 
@@ -70,3 +74,40 @@ class CointraRadiadorEntity(CoordinatorEntity[CointraCoordinator]):
         if not self._data:
             return False
         return self.coordinator.ping_status.get(self._radiador_id, True)
+
+    async def _async_escribir(self, cambios: list[dict[str, str]]) -> None:
+        """Manda los cambios a la nube y los refleja ya en la caché.
+
+        - Un fallo de la nube sale como un error claro en HA, no como una
+          traza de «error inesperado».
+        - Tras un PUT correcto se parchea la caché al momento: el refresco
+          agrupa las peticiones (unos 10 s), y hasta entonces la caché tenía
+          el valor viejo. Así, `set_preset_mode` seguido de `set_temperature`
+          escribía la temperatura en el campo del modo anterior.
+        """
+        try:
+            await self.coordinator.api.set_radiador(self._radiador_id, cambios)
+        except CointraApiError as err:
+            nombre = self._data.get("Nombre") or self._radiador_id
+            raise HomeAssistantError(
+                f"La nube de Cointra no ha aceptado el cambio en «{nombre}»: {err}"
+            ) from err
+
+        datos = dict(self.coordinator.data or {})
+        if self._radiador_id in datos:
+            parche = {c["Campo"]: _valor_de_cache(c["Valor"]) for c in cambios}
+            datos[self._radiador_id] = {**datos[self._radiador_id], **parche}
+            self.coordinator.async_set_updated_data(datos)
+        await self.coordinator.async_request_refresh()
+
+
+def _valor_de_cache(valor: str) -> Any:
+    """El valor que mandamos («true», «22», «17.5», «E») como lo da la nube."""
+    if valor in ("true", "false"):
+        return valor == "true"
+    for tipo in (int, float):
+        try:
+            return tipo(valor)
+        except ValueError:
+            pass
+    return valor

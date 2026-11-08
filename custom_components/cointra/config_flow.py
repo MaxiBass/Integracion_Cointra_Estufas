@@ -9,7 +9,7 @@ from typing import Any
 import voluptuous as vol
 
 from homeassistant import config_entries
-from homeassistant.config_entries import ConfigEntry, ConfigFlowResult
+from homeassistant.config_entries import ConfigEntry, ConfigEntryState, ConfigFlowResult
 from homeassistant.const import CONF_PASSWORD, CONF_USERNAME
 from homeassistant.core import callback
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
@@ -245,11 +245,17 @@ class CointraConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         return CointraOptionsFlow()
 
 
-class CointraOptionsFlow(config_entries.OptionsFlow):
-    """Permite ajustar el intervalo de actualización y las IPs locales."""
+class CointraOptionsFlow(config_entries.OptionsFlowWithReload):
+    """Permite ajustar el intervalo de actualización y las IPs locales.
+
+    Recarga la entrada una sola vez: HA lo hace si cambia el intervalo (es
+    lo que hace OptionsFlowWithReload al cambiar las opciones), y este
+    formulario si solo cambian las IPs, que van en `data`.
+    """
 
     async def async_step_init(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
-        coordinator = self.hass.data.get(DOMAIN, {}).get(self.config_entry.entry_id)
+        entry = self.config_entry
+        coordinator = entry.runtime_data if entry.state is ConfigEntryState.LOADED else None
         radiadores = list(coordinator.data.values()) if coordinator and coordinator.data else []
         name_to_id = nombres_radiadores(radiadores)
         current_ips = self.config_entry.data.get(CONF_RADIATOR_IPS, {})
@@ -269,14 +275,14 @@ class CointraOptionsFlow(config_entries.OptionsFlow):
                     rid: ip for rid, ip in current_ips.items() if rid not in name_to_id.values()
                 } | nuevas
                 new_options = {CONF_UPDATE_INTERVAL: update_interval}
-                # Un único cambio de datos y opciones: con dos, la recarga
-                # que provoca el primero quitaba el listener antes del
-                # segundo y el intervalo nuevo no llegaba a aplicarse.
-                self.hass.config_entries.async_update_entry(
-                    self.config_entry,
-                    data={**self.config_entry.data, CONF_RADIATOR_IPS: new_ips},
-                    options=new_options,
-                )
+                cambia_intervalo = dict(entry.options) != new_options
+                # Las IPs van en `data`: se guardan aquí, sin recargar. Si
+                # además cambia el intervalo, HA recarga al guardar las
+                # opciones (una vez); si no, se recarga aquí para aplicar las IPs.
+                if self.hass.config_entries.async_update_entry(
+                    entry, data={**entry.data, CONF_RADIATOR_IPS: new_ips}
+                ) and not cambia_intervalo:
+                    self.hass.config_entries.async_schedule_reload(entry.entry_id)
                 return self.async_create_entry(title="", data=new_options)
 
             errors["base"] = "invalid_ip"

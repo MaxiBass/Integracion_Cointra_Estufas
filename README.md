@@ -15,21 +15,31 @@ Historial de decisiones, pruebas y fallos resueltos: [`docs/DECISIONES.md`](docs
     los modos de la app (confort, eco, antihielo, programa, manual). La
     temperatura actual solo se muestra con el radiador encendido: apagado,
     la nube da un valor congelado de la última vez que se usó, así que sale
-    como desconocida,
+    como desconocida. En modo programa la consigna la marca el horario de
+    la app: HA no la muestra y no deja cambiarla (hay que pasar antes a otro
+    modo),
   - interruptores «Bloqueo de teclado», «Detección de ventana abierta» y
-    «Arranque adaptativo»,
-  - controles «Brillo de pantalla», «Duración del brillo» y «Límite de
-    potencia»,
+    «Arranque adaptativo», y controles «Brillo de pantalla», «Duración del
+    brillo» y «Límite de potencia» (en el apartado «Configuración» del
+    dispositivo),
   - el sensor «Potencia estimada» (potencia nominal × límite mientras
     calienta; es una estimación, la nube no da consumo real),
-  - los sensores «Calentando» y «Error»,
+  - los sensores «Calentando» y «Error» (este en «Diagnóstico»),
   - si se le ha dado una IP local: «Conexión local» (ping cada 5 minutos) y
-    el botón «Comprobar disponibilidad ahora».
+    el botón «Comprobar disponibilidad ahora», los dos en «Diagnóstico».
+    El botón solo sirve para recuperar el radiador antes: si no contesta,
+    no cuenta como fallo.
 - En el dispositivo de la cuenta: «Servidor Cointra», que indica si la nube
   responde.
 
 Un radiador está «no disponible» si la nube no responde o si, teniendo IP,
-falla el ping dos veces seguidas; vuelve en cuanto contesta a uno.
+falla el ping dos veces seguidas; vuelve en cuanto contesta a uno. «Error»
+solo depende de la nube (con la nube caída no está disponible, aunque el
+radiador conteste al ping), y «Conexión local» y «Servidor Cointra» siempre
+están disponibles, porque son los que avisan.
+
+Si la nube pide que se espere (HTTP 429) o falla (5xx), la siguiente
+consulta se aplaza lo que pida (o 5 y 2 minutos) en vez de insistir.
 
 Además, en la ficha de la integración (Ajustes → Dispositivos y servicios):
 
@@ -47,7 +57,8 @@ Además, en la ficha de la integración (Ajustes → Dispositivos y servicios):
 1. HACS → menú ⋮ → **Repositorios personalizados**.
 2. URL: `https://github.com/MaxiBass/Integracion_Cointra_Estufas`,
    categoría **Integración**.
-3. Instalar **Cointra Electric** desde HACS.
+3. Instalar **Cointra Electric** desde HACS. Requiere **Home Assistant
+   2026.11 o posterior**.
 4. Reiniciar Home Assistant.
 5. Ajustes → Dispositivos y servicios → Añadir integración → **Cointra Electric**,
    e introducir el correo y la contraseña de la cuenta de Cointra. Después

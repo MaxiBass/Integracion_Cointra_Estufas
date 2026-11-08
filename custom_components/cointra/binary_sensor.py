@@ -15,7 +15,7 @@ Expone:
 """
 from __future__ import annotations
 
-import logging
+from typing import TYPE_CHECKING
 
 from homeassistant.components.binary_sensor import (
     BinarySensorDeviceClass,
@@ -23,17 +23,23 @@ from homeassistant.components.binary_sensor import (
 )
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
+from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
+from homeassistant.const import EntityCategory
 from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
-from .const import DOMAIN
 from .entity import CointraRadiadorEntity, cuenta_device_info
 
-_LOGGER = logging.getLogger(__name__)
+if TYPE_CHECKING:
+    from . import CointraConfigEntry
 
 
-async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, async_add_entities):
-    coordinator = hass.data[DOMAIN][entry.entry_id]
+async def async_setup_entry(
+    hass: HomeAssistant,
+    entry: CointraConfigEntry,
+    async_add_entities: AddConfigEntryEntitiesCallback,
+) -> None:
+    coordinator = entry.runtime_data
     entities: list = [CointraServidorSensor(coordinator, entry)]
 
     for radiador_id in coordinator.data.keys():
@@ -50,6 +56,7 @@ class CointraServidorSensor(CoordinatorEntity, BinarySensorEntity):
 
     _attr_has_entity_name = True
     _attr_device_class = BinarySensorDeviceClass.CONNECTIVITY
+    _attr_entity_category = EntityCategory.DIAGNOSTIC
     _attr_name = "Servidor Cointra"
 
     def __init__(self, coordinator, entry: ConfigEntry):
@@ -76,6 +83,7 @@ class CointraConexionLocalSensor(CointraRadiadorEntity, BinarySensorEntity):
     """Indica si el radiador responde al ping en la red local."""
 
     _attr_device_class = BinarySensorDeviceClass.CONNECTIVITY
+    _attr_entity_category = EntityCategory.DIAGNOSTIC
     _attr_name = "Conexión local"
 
     def __init__(self, coordinator, radiador_id: str):
@@ -123,6 +131,7 @@ class CointraErrorSensor(CointraRadiadorEntity, BinarySensorEntity):
     """
 
     _attr_device_class = BinarySensorDeviceClass.PROBLEM
+    _attr_entity_category = EntityCategory.DIAGNOSTIC
     _attr_name = "Error"
 
     def __init__(self, coordinator, radiador_id: str):
@@ -131,7 +140,11 @@ class CointraErrorSensor(CointraRadiadorEntity, BinarySensorEntity):
 
     @property
     def available(self) -> bool:
-        return bool(self._data)
+        # El código de error lo da la nube: con la nube caída sería el de la
+        # última lectura, así que no está disponible (como dice el README).
+        # No depende del ping: el radiador puede tener un error y no
+        # contestar.
+        return self.coordinator.last_update_success and bool(self._data)
 
     @property
     def is_on(self) -> bool:

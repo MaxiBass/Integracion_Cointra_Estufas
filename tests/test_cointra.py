@@ -59,7 +59,7 @@ def importar(nombre: str):
 # ── Ficheros estáticos ───────────────────────────────────────────────
 
 
-def test_manifest_y_traducciones() -> None:
+def _manifest_y_traducciones() -> None:
     print("\nManifest y traducciones")
 
     manifest = json.loads((BASE / "manifest.json").read_text("utf-8"))
@@ -126,7 +126,11 @@ class NubeFalsa:
 
     def __init__(self) -> None:
         self.cuentas = {CORREO: CLAVE}
-        self.modo_token = "ok"  # ok | json_503 | html_502 | colgado
+        self.modo_token = "ok"  # ok | json_503 | html_502 | colgado | 401_sin_error
+        self.sin_company = False  # el refresco no trae `company`
+        # /api/* contesta este HTTP (429, 503…) con esta cabecera Retry-After
+        self.api_status: int | None = None
+        self.api_retry_after: str | None = None
         self.api_caida = False  # /api/* responde 503 con cuerpo JSON
         self.instalaciones_raras = False
         self.radiadores_raros = False
@@ -173,6 +177,8 @@ class NubeFalsa:
             return web.json_response({"Message": "Se ha producido un error."}, status=503)
         if self.modo_token == "html_502":
             return web.Response(text="<html>Bad gateway</html>", status=502, content_type="text/html")
+        if self.modo_token == "401_sin_error":
+            return web.json_response({"Message": "Authorization has been denied"}, status=401)
         if self.modo_token == "colgado":
             # El cliente se cansa antes; después ya no hay a quién contestar.
             await asyncio.sleep(30)
@@ -192,16 +198,22 @@ class NubeFalsa:
             self.refrescos += 1
         self._n += 1
         self.token, self.refresh = f"tok{self._n}", f"ref{self._n}"
-        return web.json_response(
-            {"access_token": self.token, "refresh_token": self.refresh, "expires_in": 1199,
-             "company": 7, "idUser": "u1"}
-        )
+        respuesta = {"access_token": self.token, "refresh_token": self.refresh, "expires_in": 1199,
+                     "company": 7, "idUser": "u1"}
+        if self.sin_company and datos.get("grant_type") == "refresh_token":
+            del respuesta["company"], respuesta["idUser"]
+        # Un poco de retardo: varias peticiones a la vez se solapan de verdad.
+        await asyncio.sleep(0.05)
+        return web.json_response(respuesta)
 
     def _no_autorizado(self, peticion):
         from aiohttp import web
 
         if self.api_caida:
             return web.json_response({"Message": "Se ha producido un error."}, status=503)
+        if self.api_status is not None:
+            cabeceras = {"Retry-After": self.api_retry_after} if self.api_retry_after else None
+            return web.json_response({"Message": "x" * 5000}, status=self.api_status, headers=cabeceras)
         if peticion.headers.get("Authorization") != f"Bearer {self.token}":
             return web.json_response({"Message": "Authorization has been denied"}, status=401)
         return None
@@ -329,6 +341,53 @@ async def _api_sin_ha() -> None:
         comprobar(nube.radiadores["RAD000002"]["Brillo"] == 30 and nube.radiadores["RAD000001"]["Brillo"] == 60,
                   "y solo cambia ese radiador")
 
+        print("\n  · token: varias peticiones a la vez")
+        cliente._token_expires_at = 0
+        logins, refrescos = nube.logins, nube.refrescos
+        resultado = await asyncio.gather(*(cliente.get_instalaciones() for _ in range(5)), return_exceptions=True)
+        comprobar(all(isinstance(r, list) for r in resultado)
+                  and nube.refrescos == refrescos + 1 and nube.logins == logins,
+                  f"cinco peticiones con el token caducado → un solo refresco y ningún login "
+                  f"({nube.refrescos - refrescos} refrescos, {nube.logins - logins} logins)")
+        nube.invalidar_token()
+        logins = nube.logins
+        resultado = await asyncio.gather(*(cliente.get_instalaciones() for _ in range(3)), return_exceptions=True)
+        comprobar(all(isinstance(r, list) for r in resultado) and nube.logins == logins + 1,
+                  f"tres 401 a la vez → un solo login nuevo ({nube.logins - logins})")
+
+        nube.sin_company = True
+        cliente._token_expires_at = 0
+        await cliente.get_instalaciones()
+        comprobar(cliente.id_cia == 7 and cliente.id_user == "u1",
+                  f"un refresco sin `company` conserva la compañía anterior (idCia={cliente.id_cia})")
+        nube.sin_company = False
+        await cliente.set_radiador("RAD000002", [{"Campo": "Brillo", "Valor": "60"}])
+        comprobar(nube.puts[-1]["idCia"] == 7, "y el PUT sigue llevando idCia 7")
+
+        print("\n  · errores de la nube")
+        nube.modo_token = "401_sin_error"
+        otro = api.CointraApiClient(sesion, CORREO, CLAVE)
+        try:
+            await otro.get_instalaciones()
+            tipo = None
+        except Exception as err:  # noqa: BLE001
+            tipo = type(err)
+        comprobar(tipo is api.CointraApiError,
+                  f"un 401 en el login sin `invalid_grant` no es contraseña mala ({tipo})")
+        nube.modo_token = "ok"
+
+        nube.api_status, nube.api_retry_after = 429, "42"
+        try:
+            await cliente.get_instalaciones()
+            error = None
+        except api.CointraApiError as err:
+            error = err
+        comprobar(getattr(error, "status", None) == 429 and getattr(error, "retry_after", None) == 42,
+                  f"un 429 lleva el HTTP y el Retry-After ({getattr(error, 'status', None)}, {getattr(error, 'retry_after', None)})")
+        comprobar(error is not None and len(str(error)) < 400,
+                  f"y el mensaje no arrastra la respuesta entera ({len(str(error or ''))} caracteres)")
+        nube.api_status, nube.api_retry_after = None, None
+
         print("\n  · respuestas con una forma inesperada")
         nube.instalaciones_raras = True
         try:
@@ -390,12 +449,17 @@ async def _ping_sin_ha() -> None:
 
     original = modulo.async_ping
     modulo.async_ping = sin_permiso_raw
+    modulo._ping_privilegiado = None
     try:
         vivo = await modulo._ping_host(IP_1)
+        comprobar(vivo and llamadas == [True, False],
+                  f"sin permiso para sockets raw, prueba sin privilegios y el radiador sigue vivo ({llamadas}, {vivo})")
+        await modulo._ping_host(IP_2)
+        comprobar(llamadas == [True, False, False],
+                  f"y lo recuerda: el siguiente ping ya va directo sin privilegios ({llamadas})")
     finally:
         modulo.async_ping = original
-    comprobar(vivo and llamadas == [True, False],
-              f"sin permiso para sockets raw, prueba sin privilegios y el radiador sigue vivo ({llamadas}, {vivo})")
+        modulo._ping_privilegiado = None
     comprobar(await modulo._ping_host("") is True, "sin IP configurada no se pinga y se da por disponible")
 
 
@@ -497,6 +561,12 @@ async def _paso(nombre: str, coro) -> None:
 async def _recorrido(directorio: Path) -> None:
     registros = _Registros()
     logging.getLogger().addHandler(registros)
+    # Los INFO de la integración, para comprobar que no escriben IPs.
+    info = _Registros()
+    info.setLevel(logging.INFO)
+    logger_cointra = logging.getLogger("custom_components.cointra")
+    logger_cointra.setLevel(logging.INFO)
+    logger_cointra.addHandler(info)
     hass = await _arrancar_hass(directorio)
     nube = NubeFalsa()
     await nube.arrancar()
@@ -506,7 +576,8 @@ async def _recorrido(directorio: Path) -> None:
 
     api.API_BASE = nube.base
     importar("coordinator").async_ping = ping
-    ctx: dict = {"hass": hass, "nube": nube, "ping": ping, "registros": registros, "directorio": directorio}
+    ctx: dict = {"hass": hass, "nube": nube, "ping": ping, "registros": registros,
+                 "info": info.mensajes, "directorio": directorio}
 
     try:
         await _paso("alta", _alta(ctx))
@@ -622,6 +693,20 @@ async def _entidades(ctx) -> None:
     comprobar({d.name for d in radiadores} == {"Salón", "Dormitorio"} and {d.sw_version for d in radiadores} == {"1.2.3"},
               "nombre y versión del radiador salen de la nube")
 
+    from homeassistant.const import EntityCategory
+
+    categorias = {(e.domain, e.unique_id.split("_", 2)[2]): e.entity_category
+                  for e in er.async_entries_for_config_entry(er.async_get(hass), entrada.entry_id)
+                  if "RAD000001" in e.unique_id}
+    comprobar(categorias.get(("switch", "TecladoBloqueado")) is EntityCategory.CONFIG
+              and categorias.get(("number", "Brillo")) is EntityCategory.CONFIG
+              and categorias.get(("binary_sensor", "conexion_local")) is EntityCategory.DIAGNOSTIC
+              and categorias.get(("binary_sensor", "error")) is EntityCategory.DIAGNOSTIC
+              and categorias.get(("button", "ping_ahora")) is EntityCategory.DIAGNOSTIC
+              and categorias.get(("climate", "climate")) is None
+              and categorias.get(("binary_sensor", "calentando")) is None,
+              "ajustes en «Configuración», conectividad y errores en «Diagnóstico»")
+
     propios = [m for m in registros.mensajes if "cointra" in m.lower() and "has not been tested" not in m]
     comprobar(not propios, f"ningún aviso de HA sobre Cointra ({propios})")
 
@@ -650,7 +735,7 @@ async def _lectura(ctx) -> None:
 async def _temperatura_apagado(ctx) -> None:
     hass, nube, entrada = ctx["hass"], ctx["nube"], ctx["entrada"]
     print("\n  · temperatura con el radiador apagado")
-    coord = hass.data[DOMINIO][entrada.entry_id]
+    coord = entrada.runtime_data
     r2 = nube.radiadores["RAD000002"]
 
     async def leer():
@@ -678,7 +763,7 @@ async def _temperatura_apagado(ctx) -> None:
 async def _escritura(ctx) -> None:
     hass, nube, entrada = ctx["hass"], ctx["nube"], ctx["entrada"]
     print("\n  · escribir desde HA")
-    coord = hass.data[DOMINIO][entrada.entry_id]
+    coord = entrada.runtime_data
     r1, r2 = nube.radiadores["RAD000001"], nube.radiadores["RAD000002"]
     clima = _entidad(hass, "climate", "cointra_RAD000001_climate")
 
@@ -696,6 +781,49 @@ async def _escritura(ctx) -> None:
     await hass.async_block_till_done()
     await hass.services.async_call("climate", "set_temperature", {"entity_id": clima, "temperature": 17.5}, blocking=True)
     comprobar(r1["TempEco"] == 17.5 and r1["TempComfort"] == 22.5, "en modo eco la temperatura va al campo TempEco")
+
+    # Preset y temperatura seguidos, sin esperar al refresco (que se agrupa
+    # cada 10 s): antes la temperatura iba al campo del modo anterior.
+    await hass.services.async_call("climate", "set_temperature", {"entity_id": clima, "temperature": 17.0}, blocking=True)
+    await hass.services.async_call("climate", "set_preset_mode", {"entity_id": clima, "preset_mode": "comfort"}, blocking=True)
+    await hass.services.async_call("climate", "set_temperature", {"entity_id": clima, "temperature": 23.0}, blocking=True)
+    comprobar(r1["TempComfort"] == 23 and r1["TempEco"] == 17,
+              f"preset y temperatura seguidos: va al campo del modo nuevo (confort {r1['TempComfort']}, eco {r1['TempEco']})")
+    comprobar(_estado(hass, "climate", "cointra_RAD000001_climate").attributes.get("temperature") == 23,
+              "y HA lo muestra al momento, sin esperar al refresco")
+
+    # Modo programa: la consigna la marca el horario de la app.
+    r1["IdModoActual"] = "P"
+    await coord.async_refresh()
+    await hass.async_block_till_done()
+    puts = len(nube.puts)
+    comprobar(_estado(hass, "climate", "cointra_RAD000001_climate").attributes.get("temperature") is None,
+              "en modo programa no se muestra una consigna inventada")
+    comprobar(not await _llamar(hass, "climate", "set_temperature", {"entity_id": clima, "temperature": 20.0})
+              and len(nube.puts) == puts,
+              "y cambiar la temperatura en programa da un error claro y no escribe nada")
+    await hass.services.async_call("climate", "set_preset_mode", {"entity_id": clima, "preset_mode": "comfort"}, blocking=True)
+
+    # La nube falla al escribir: error claro de HA, no una excepción cualquiera.
+    nube.api_caida = True
+    for servicio, datos in (
+        ("climate.set_temperature", {"entity_id": clima, "temperature": 21.0}),
+        ("switch.turn_on", {"entity_id": _entidad(hass, "switch", "cointra_RAD000001_ArranqueAdaptativo")}),
+        ("number.set_value", {"entity_id": _entidad(hass, "number", "cointra_RAD000001_Brillo"), "value": 40}),
+    ):
+        dominio, nombre = servicio.split(".")
+        try:
+            await hass.services.async_call(dominio, nombre, datos, blocking=True)
+            error = None
+        except Exception as err:  # noqa: BLE001
+            error = err
+        from homeassistant.exceptions import HomeAssistantError
+
+        comprobar(isinstance(error, HomeAssistantError) and "Salón" in str(error),
+                  f"{servicio} con la nube caída → error claro de HA ({type(error).__name__}: {str(error)[:80]})")
+    nube.api_caida = False
+    await coord.async_refresh()
+    await hass.async_block_till_done()
 
     comprobar(await _llamar(hass, "climate", "turn_off", {"entity_id": clima}) and r1["Encendido"] is False,
               "climate.turn_off apaga el radiador")
@@ -721,6 +849,12 @@ async def _escritura(ctx) -> None:
     await hass.async_block_till_done()
     comprobar(_estado(hass, "sensor", "cointra_RAD000001_potencia_estimada").state == "500.0",
               "con el límite al 50 %, la potencia estimada baja a la mitad")
+    r1["LimitePotencia"] = 0
+    await coord.async_refresh()
+    await hass.async_block_till_done()
+    comprobar(_estado(hass, "sensor", "cointra_RAD000001_potencia_estimada").state == "0.0",
+              "con el límite a 0, 0 W (no el 100 %)")
+    r1["LimitePotencia"] = 50
     r1["Calentando"] = False
     await coord.async_refresh()
     await hass.async_block_till_done()
@@ -743,7 +877,7 @@ async def _escritura(ctx) -> None:
 async def _ping_en_ha(ctx) -> None:
     hass, ping, entrada = ctx["hass"], ctx["ping"], ctx["entrada"]
     print("\n  · disponibilidad por ping")
-    coord = hass.data[DOMINIO][entrada.entry_id]
+    coord = entrada.runtime_data
     clima = lambda: _estado(hass, "climate", "cointra_RAD000002_climate").state  # noqa: E731
     local = lambda: _estado(hass, "binary_sensor", "cointra_RAD000002_conexion_local")  # noqa: E731
 
@@ -759,12 +893,30 @@ async def _ping_en_ha(ctx) -> None:
               "el otro radiador no se ve afectado")
     comprobar(local().attributes.get("ip") == IP_2, "«Conexión local» muestra la IP")
 
+    # El botón solo recupera: pulsarlo con el radiador callado no lo tumba.
+    ping.vivos = {IP_1, IP_2}
+    await coord.async_ping_all()
+    ping.vivos = {IP_1}
+    for _ in range(3):
+        await hass.services.async_call("button", "press",
+                                       {"entity_id": _entidad(hass, "button", "cointra_RAD000002_ping_ahora")}, blocking=True)
+    await hass.async_block_till_done()
+    comprobar(clima() != "unavailable" and coord.consecutive_fails.get("RAD000002", 0) == 0,
+              "pulsar «Comprobar disponibilidad ahora» con el radiador callado no suma fallos")
+    await coord.async_ping_all()
+    await coord.async_ping_all()
+    await hass.async_block_till_done()
+    comprobar(clima() == "unavailable", "el ping periódico sí lo da por caído")
+
     ping.vivos = {IP_1, IP_2}
     await hass.services.async_call("button", "press",
                                    {"entity_id": _entidad(hass, "button", "cointra_RAD000002_ping_ahora")}, blocking=True)
     await hass.async_block_till_done()
     comprobar(clima() != "unavailable" and local().state == "on" and local().attributes.get("ultimo_ping_exitoso"),
               "un solo ping bueno basta para recuperarlo; el botón fuerza la comprobación")
+    info = [m for m in ctx["info"] if "Cointra" in m]
+    comprobar(info and not [m for m in info if IP_1 in m or IP_2 in m],
+              f"los avisos de disponibilidad (INFO) no llevan la IP ({info[:1]})")
 
 
 async def _fallos_de_nube(ctx) -> None:
@@ -772,7 +924,7 @@ async def _fallos_de_nube(ctx) -> None:
 
     hass, nube, entrada = ctx["hass"], ctx["nube"], ctx["entrada"]
     print("\n  · la nube falla")
-    coord = hass.data[DOMINIO][entrada.entry_id]
+    coord = entrada.runtime_data
     servidor = lambda: _estado(hass, "binary_sensor", f"cointra_{entrada.entry_id}_servidor")  # noqa: E731
     clima = lambda: _estado(hass, "climate", "cointra_RAD000001_climate")  # noqa: E731
     reauth = lambda: [f for f in hass.config_entries.flow.async_progress_by_handler(DOMINIO)  # noqa: E731
@@ -784,10 +936,34 @@ async def _fallos_de_nube(ctx) -> None:
     comprobar(clima().state == "unavailable" and servidor().state == "off",
               f"nube caída → los radiadores no están disponibles ({clima().state}) y «Servidor Cointra» se apaga")
     comprobar(servidor().state != "unavailable", "«Servidor Cointra» sigue disponible para poder avisar")
+    comprobar(_estado(hass, "binary_sensor", "cointra_RAD000001_error").state == "unavailable",
+              "«Error» tampoco está disponible sin la nube (sería el de la última lectura)")
     nube.api_caida = False
     await coord.async_refresh()
     await hass.async_block_till_done()
     comprobar(clima().state != "unavailable" and servidor().state == "on", "cuando vuelve, todo se recupera solo")
+
+    # Demasiadas peticiones (429) o servidor caído (5xx): se espera más.
+    from homeassistant.helpers.update_coordinator import UpdateFailed
+
+    for status, cabecera, esperado in ((429, "42", 42), (429, None, 300), (503, None, 120), (503, "99999", 3600)):
+        nube.api_status, nube.api_retry_after = status, cabecera
+        try:
+            await coord._async_update_data()
+            espera = "sin error"
+        except UpdateFailed as err:
+            espera = err.retry_after
+        comprobar(espera == esperado, f"HTTP {status} (Retry-After {cabecera}) → espera {espera} s (debe ser {esperado})")
+    nube.api_status, nube.api_retry_after = None, None
+    nube.api_status = 429
+    await coord.async_refresh()
+    nube.api_status = None
+    temporizador = getattr(coord._unsub_refresh, "__self__", None)
+    falta = temporizador.when() - hass.loop.time() if temporizador else None
+    comprobar(not coord.last_update_success and falta is not None and 290 < falta <= 301,
+              f"tras un 429, el siguiente sondeo se aplaza 5 minutos, no al ritmo normal ({falta and round(falta)} s)")
+    await coord.async_refresh()
+    await hass.async_block_till_done()
 
     # El servidor da un 503 con cuerpo JSON justo cuando hay que renovar el token.
     nube.modo_token = "json_503"
@@ -837,7 +1013,7 @@ async def _formas_raras(ctx) -> None:
 
     hass, nube, entrada = ctx["hass"], ctx["nube"], ctx["entrada"]
     print("\n  · respuestas con una forma inesperada")
-    coord = hass.data[DOMINIO][entrada.entry_id]
+    coord = entrada.runtime_data
 
     async def error_de(coro):
         try:
@@ -909,7 +1085,21 @@ async def _opciones(ctx) -> None:
               and entrada.data["radiator_ips"] == {"RAD000001": IP_1},
               f"guarda el intervalo (en options) y quita la IP en blanco ({entrada.options}, {entrada.data['radiator_ips']})")
     comprobar(cargas["n"] == 1, f"y recarga la integración una sola vez ({cargas['n']})")
-    comprobar(hass.data[DOMINIO][entrada.entry_id].update_interval.total_seconds() == 90, "con el intervalo nuevo")
+    comprobar(entrada.runtime_data.update_interval.total_seconds() == 90, "con el intervalo nuevo")
+
+    # Solo cambia una IP (el intervalo no): también se aplica, con una recarga.
+    cargas["n"] = 0
+    integracion.async_setup_entry = contando
+    try:
+        flujo = await hass.config_entries.options.async_init(entrada.entry_id)
+        await hass.config_entries.options.async_configure(
+            flujo["flow_id"], {"update_interval": 90, "Salón": IP_1, "Dormitorio": IP_2}
+        )
+        await hass.async_block_till_done()
+    finally:
+        integracion.async_setup_entry = original
+    comprobar(cargas["n"] == 1 and entrada.runtime_data.radiator_ips.get("RAD000002") == IP_2,
+              f"cambiar solo una IP recarga una vez y la aplica ({cargas['n']})")
 
     # La nube caída cuando se abre «Configurar»: el formulario no conoce los
     # radiadores, pero guardar el intervalo no puede borrar las IPs.
@@ -991,11 +1181,26 @@ async def _reconfigurar(ctx) -> None:
     comprobar(entrada.state is ConfigEntryState.LOADED and ids_antes == ids_despues,
               "se recarga sola y conserva todas las entidades")
 
-    # Contraseña vacía: se conserva la que había.
-    flujo = await hass.config_entries.flow.async_init(DOMINIO, context={"source": "reconfigure", "entry_id": eid})
-    nube.cuentas["luis@example.com"] = "otra-clave"
-    await hass.config_entries.flow.async_configure(flujo["flow_id"], {"username": "luis@example.com"})
-    await hass.async_block_till_done()
+    # Contraseña vacía: se conserva la que había. Y una sola recarga (antes,
+    # el listener de actualización añadía una segunda).
+    import custom_components.cointra as integracion
+
+    cargas = {"n": 0}
+    original = integracion.async_setup_entry
+
+    async def contando(hass_, entry):
+        cargas["n"] += 1
+        return await original(hass_, entry)
+
+    integracion.async_setup_entry = contando
+    try:
+        flujo = await hass.config_entries.flow.async_init(DOMINIO, context={"source": "reconfigure", "entry_id": eid})
+        nube.cuentas["luis@example.com"] = "otra-clave"
+        await hass.config_entries.flow.async_configure(flujo["flow_id"], {"username": "luis@example.com"})
+        await hass.async_block_till_done()
+    finally:
+        integracion.async_setup_entry = original
+    comprobar(cargas["n"] == 1, f"reconfigurar recarga la integración una sola vez ({cargas['n']})")
     comprobar(entrada.data["password"] == "otra-clave" and entrada.state is ConfigEntryState.LOADED,
               "con la contraseña vacía conserva la que había")
 
@@ -1011,7 +1216,7 @@ async def _radiador_de_baja(ctx) -> None:
 
     hass, nube, entrada = ctx["hass"], ctx["nube"], ctx["entrada"]
     print("\n  · radiador dado de baja en la app")
-    coord = hass.data[DOMINIO][entrada.entry_id]
+    coord = entrada.runtime_data
     registro = dr.async_get(hass)
     dispositivo = lambda ident: registro.async_get_device_by_identifier((DOMINIO, ident), entrada.entry_id)  # noqa: E731
     quitar = getattr(integracion, "async_remove_config_entry_device", None)
@@ -1046,8 +1251,9 @@ async def _recarga(ctx) -> None:
 
     await hass.config_entries.async_unload(entrada.entry_id)
     await hass.async_block_till_done()
-    comprobar(entrada.state is ConfigEntryState.NOT_LOADED and entrada.entry_id not in hass.data.get(DOMINIO, {}),
-              "al descargar, no queda nada en hass.data")
+    comprobar(entrada.state is ConfigEntryState.NOT_LOADED and not hasattr(entrada, "runtime_data")
+              and entrada.entry_id not in hass.data.get(DOMINIO, {}),
+              "al descargar, no queda nada (ni runtime_data ni hass.data)")
     n = len(ping.llamadas)
     comprobar(not [t for t in asyncio.all_tasks() if "async_ping_all" in repr(t)], "ni un ping pendiente")
     await hass.config_entries.async_setup(entrada.entry_id)
@@ -1063,12 +1269,29 @@ async def _borrar(ctx) -> None:
     comprobar(not hass.config_entries.async_entries(DOMINIO), "la entrada se borra sin errores")
 
 
+def _sin_fallos_desde(antes: int) -> None:
+    """Hace fallar la prueba (también con pytest) si alguna comprobación falló.
+
+    Las comprobaciones siguen todas aunque una falle, para verlas todas de
+    una vez; al final de cada prueba, si hubo alguna, la prueba falla.
+    """
+    assert len(fallos) == antes, f"{len(fallos) - antes} comprobaciones fallidas: {fallos[antes:]}"
+
+
+def test_manifest() -> None:
+    antes = len(fallos)
+    _manifest_y_traducciones()
+    _sin_fallos_desde(antes)
+
+
 def test_home_assistant() -> None:
+    antes = len(fallos)
     try:
         import homeassistant  # noqa: F401
     except ImportError:
-        print("\nHome Assistant no instalado: se saltan las pruebas de integración")
-        return
+        # Antes se saltaba y la prueba «pasaba» sin probar nada.
+        comprobar(False, "Home Assistant instalado en el venv (hace falta para las pruebas)")
+        _sin_fallos_desde(antes)
 
     print("\nCliente de la API contra la nube falsa")
     asyncio.run(_api_sin_ha())
@@ -1083,11 +1306,15 @@ def test_home_assistant() -> None:
         asyncio.run(_recorrido(directorio))
     finally:
         shutil.rmtree(directorio, ignore_errors=True)
+    _sin_fallos_desde(antes)
 
 
 if __name__ == "__main__":
-    test_manifest_y_traducciones()
-    test_home_assistant()
+    for prueba in (test_manifest, test_home_assistant):
+        try:
+            prueba()
+        except AssertionError:
+            pass  # ya están en `fallos`; se listan abajo
     print()
     if fallos:
         print(f"{len(fallos)} FALLOS:")

@@ -12,14 +12,18 @@ DuracionBrillo es un campo numérico de 1 a 240 s en la app.
 from __future__ import annotations
 
 import logging
+from typing import TYPE_CHECKING
 
 from homeassistant.components.number import NumberEntity
-from homeassistant.config_entries import ConfigEntry
+from homeassistant.const import EntityCategory
 from homeassistant.core import HomeAssistant
+from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
 from .api import formatear_valor
-from .const import DOMAIN
 from .entity import CointraRadiadorEntity
+
+if TYPE_CHECKING:
+    from . import CointraConfigEntry
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -31,8 +35,12 @@ NUMBER_DEFS = [
 ]
 
 
-async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, async_add_entities):
-    coordinator = hass.data[DOMAIN][entry.entry_id]
+async def async_setup_entry(
+    hass: HomeAssistant,
+    entry: CointraConfigEntry,
+    async_add_entities: AddConfigEntryEntitiesCallback,
+) -> None:
+    coordinator = entry.runtime_data
     entities = []
     for radiador_id in coordinator.data.keys():
         for campo, nombre, icono, min_v, max_v, step, unidad in NUMBER_DEFS:
@@ -44,6 +52,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, async_add_e
 
 class CointraNumber(CointraRadiadorEntity, NumberEntity):
     """Control numérico genérico para un campo del radiador Cointra."""
+
+    _attr_entity_category = EntityCategory.CONFIG
 
     def __init__(
         self,
@@ -83,7 +93,4 @@ class CointraNumber(CointraRadiadorEntity, NumberEntity):
             self._campo, valor_str, value, self._radiador_id,
         )
 
-        await self.coordinator.api.set_radiador(
-            self._radiador_id, [{"Campo": self._campo, "Valor": valor_str}]
-        )
-        await self.coordinator.async_request_refresh()
+        await self._async_escribir([{"Campo": self._campo, "Valor": valor_str}])

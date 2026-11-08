@@ -9,7 +9,7 @@ from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import CONF_PASSWORD, CONF_USERNAME
 from homeassistant.core import HomeAssistant
 
-from .const import CONF_RADIATOR_IPS, DOMAIN
+from .const import CONF_RADIATOR_IPS
 from .coordinator import CointraCoordinator
 
 # El título y el unique_id de la entrada son el correo de la cuenta.
@@ -20,7 +20,7 @@ TO_REDACT_RADIADOR = {"Nombre", "IdRadiador"}
 async def async_get_config_entry_diagnostics(
     hass: HomeAssistant, entry: ConfigEntry
 ) -> dict[str, Any]:
-    coordinator: CointraCoordinator = hass.data[DOMAIN][entry.entry_id]
+    coordinator: CointraCoordinator = entry.runtime_data
     radiadores = coordinator.data or {}
     return {
         "entry": async_redact_data(entry.as_dict(), TO_REDACT_ENTRY),

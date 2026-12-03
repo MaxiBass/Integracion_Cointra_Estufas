@@ -51,9 +51,11 @@ async def async_setup_entry(hass: HomeAssistant, entry: CointraConfigEntry) -> b
     )
 
     # El dispositivo de la cuenta tiene que existir antes que las entidades:
-    # los radiadores cuelgan de él (via_device_id, ver entity.py).
-    dr.async_get(hass).async_get_or_create(
-        config_entry_id=entry.entry_id, **cuenta_device_info(entry)
+    # los radiadores cuelgan de él (via_device_id, ver entity.py). Se pasa el
+    # DeviceInfo tal cual: desde HA 2026.12 desempaquetarlo (**info) está
+    # obsoleto, porque es una dataclass (DECISIONES §3.11).
+    dr.async_get(hass).async_get_or_create_from_info(
+        config_entry_id=entry.entry_id, device_info=cuenta_device_info(entry)
     )
 
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)

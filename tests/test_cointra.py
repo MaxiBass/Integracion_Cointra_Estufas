@@ -598,6 +598,11 @@ async def _recorrido(directorio: Path) -> None:
                 ("borrar", _borrar),
             ):
                 await _paso(nombre, funcion(ctx))
+        print("\n  · avisos de HA en todo el recorrido")
+        detectados = [m for m in registros.mensajes
+                      if "Detected that custom integration 'cointra'" in m
+                      or ("cointra" in m and "deprecated" in m)]
+        comprobar(not detectados, f"ningún aviso de obsoleto sobre Cointra en todo el recorrido ({detectados})")
     finally:
         await hass.async_stop(force=True)
         await nube.parar()
@@ -709,6 +714,17 @@ async def _entidades(ctx) -> None:
 
     propios = [m for m in registros.mensajes if "cointra" in m.lower() and "has not been tested" not in m]
     comprobar(not propios, f"ningún aviso de HA sobre Cointra ({propios})")
+    devinfo = [m for m in registros.mensajes if "DeviceInfo" in m and "cointra" in m]
+    comprobar(not devinfo, f"no trata DeviceInfo como un diccionario (aviso de HA 2026.12; {devinfo})")
+
+    from homeassistant.helpers.device_registry import DeviceEntryType
+
+    comprobar(cuenta is not None and cuenta.name == f"Cointra Electric ({CORREO})"
+              and cuenta.manufacturer == "Ferroli / Cointra" and cuenta.model == "Cuenta cloud"
+              and cuenta.entry_type is DeviceEntryType.SERVICE and cuenta.sw_version is None
+              and cuenta.identifiers == {(DOMINIO, entrada.entry_id)},
+              f"el dispositivo de la cuenta conserva nombre, fabricante, modelo y tipo servicio "
+              f"({cuenta and (cuenta.name, cuenta.manufacturer, cuenta.model, cuenta.entry_type)})")
 
 
 async def _lectura(ctx) -> None:
@@ -1180,6 +1196,13 @@ async def _reconfigurar(ctx) -> None:
               "cambia la cuenta (correo, título y unique_id) sin perder las IPs")
     comprobar(entrada.state is ConfigEntryState.LOADED and ids_antes == ids_despues,
               "se recarga sola y conserva todas las entidades")
+    from homeassistant.helpers import device_registry as dr
+
+    cuentas = [d for d in dr.async_entries_for_config_entry(dr.async_get(hass), eid)
+               if (DOMINIO, eid) in d.identifiers]
+    comprobar(len(cuentas) == 1 and cuentas[0].name == "Cointra Electric (luis@example.com)"
+              and cuentas[0].model == "Cuenta cloud",
+              f"el dispositivo de la cuenta toma el correo nuevo sin duplicarse ({[d.name for d in cuentas]})")
 
     # Contraseña vacía: se conserva la que había. Y una sola recarga (antes,
     # el listener de actualización añadía una segunda).

@@ -372,6 +372,53 @@ cambian: en HA 2026.11.0 siguen con esos nombres (comprobado en
 `homeassistant/components/climate/entity.py`; no existen `native_min_temp`
 ni similares) y no dan aviso. No hay que tocarlos.
 
+### 3.11. DeviceInfo es una dataclass: no desempaquetarla (v0.7.5, 03/12/2026)
+
+Tras actualizar a HA 2026.12.0, el registro avisaba en cada arranque:
+
+> Detected that custom integration 'cointra' calls `DeviceInfo.keys()` or
+> unpacks it; use `as_dict()` instead, which is deprecated as device infos
+> are dataclasses at custom_components/cointra/__init__.py, line 55 … This
+> will stop working in Home Assistant 2027.12.0
+
+`DeviceInfo` es una dataclass desde HA 2026.11 (antes, un `TypedDict`). En
+2026.11 todavía aceptaba las operaciones de diccionario sin avisar; en
+2026.12 avisan y en 2027.12 dejan de funcionar: `**info`, `keys()`,
+`items()`, `info[...]`, `get()`, `"x" in info`, `update()` y comparar con un
+dict. Es lo mismo que pasó en Omada IP Groups (su DECISIONES §12, v0.4.1).
+
+**El único sitio afectado** era el alta del dispositivo de la cuenta en
+`async_setup_entry`: `async_get_or_create(config_entry_id=…,
+**cuenta_device_info(entry))`. Se revisó todo lo demás: los `DeviceInfo` se
+crean con argumentos por nombre y se devuelven en `device_info`, que HA
+consume como dataclass sin avisar; los otros `**`, `.get()`, `.items()` y
+`dict(...)` del código y de las pruebas son sobre diccionarios normales (datos
+de la nube, `entry.data`/`options`, `kwargs`, el formulario).
+
+**Arreglo:** `async_get_or_create_from_info(config_entry_id=…,
+device_info=cuenta_device_info(entry))`, el método de HA para registrar un
+dispositivo desde un `DeviceInfo`. Existe desde 2026.11 (no en 2026.9), que
+ya era el mínimo de `hacs.json` desde la v0.7.3, así que no cambia.
+
+Cuidado para el futuro: `as_dict()` incluye los campos puestos a `None`, que
+**borran** ese dato en el registro; un campo que no se quiera tocar no se
+pasa. `dataclasses.asdict()` tampoco sirve: devuelve todos los campos, con el
+centinela `Undefined` en los que no se pusieron.
+
+**Pruebas:** con la v0.7.4 y HA 2026.12.0 fallaban 3 comprobaciones, todas con
+el aviso de casa; con 2026.11.0 pasaban, porque esa versión aún no avisa.
+Nuevas: «no trata DeviceInfo como un diccionario» tras el alta; que el
+dispositivo de la cuenta conserva nombre, fabricante, modelo y tipo servicio;
+que al reconfigurar toma el correo nuevo sin duplicarse; y un barrido final de
+avisos de obsoleto de todo el recorrido (HA avisa solo la primera vez de cada
+línea). Con la v0.7.5, 139 comprobaciones OK en 2026.12.0 y en 2026.11.0.
+
+**Actualización simulada** de la 0.7.4 a la 0.7.5 sobre el mismo `.storage`,
+en dos procesos (como un reinicio), con las dos versiones de HA: la misma
+entrada, los mismos 3 dispositivos (con el mismo id, nombre, fabricante,
+modelo, tipo y padre) y las mismas 25 entidades; con 2026.12, el aviso sale con
+la 0.7.4 y desaparece con la 0.7.5.
+
 ## 4. Decisiones de diseño no obvias
 
 ### 4.1. Migración de YAML (`configuration.yaml`) a `config_flow` con `ConfigEntry`

@@ -72,10 +72,14 @@ tu HA y reinicia.
 ## Pruebas
 
 ```bash
-python3 -m venv /tmp/hav
-/tmp/hav/bin/pip install homeassistant==2026.11.0 icmplib==3.0.4 pillow
-/tmp/hav/bin/python tests/test_cointra.py
+python3 -m venv /tmp/hav-2026.12
+/tmp/hav-2026.12/bin/pip install homeassistant==2026.12.0 icmplib==3.0.4 pillow
+/tmp/hav-2026.12/bin/python tests/test_cointra.py
 ```
+
+Conviene pasarlas también con la versión mínima (`homeassistant==2026.11.0`
+en `/tmp/hav-2026.11`): algunos avisos de obsoleto solo salen en la más
+nueva y algunos métodos solo existen desde la mínima.
 
 Arrancan un Home Assistant real con una nube de Cointra simulada en
 `127.0.0.1` y un ping simulado.

@@ -38,6 +38,8 @@ async def async_get_config_entry_diagnostics(
                 "status": coordinator.ping_status.get(rid),
                 "consecutive_fails": coordinator.consecutive_fails.get(rid, 0),
                 "last_ping_ok": coordinator.last_ping_ok.get(rid),
+                "relay_configured": bool(coordinator.corte and coordinator.corte.rele(rid)),
+                "relay_state": coordinator.corte.estado(rid) if coordinator.corte else None,
             }
             for rid in radiadores
         ],

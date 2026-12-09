@@ -45,9 +45,10 @@
     "step": {
       "init": {
         "title": "Cointra Electric options",
-        "description": "Adjust the refresh interval against the Cointra cloud and, optionally, each radiator's local IP so its real availability can be checked by ping every 5 minutes. If the radiators are not listed, Cointra is not answering right now: you can still save the interval and their IPs are kept.",
+        "description": "Adjust the refresh interval against the Cointra cloud and, optionally, for each radiator: its local IP (to check by ping every 5 minutes whether it is really available) and the relay its power goes through (\"· relé\"). With a relay, if the cloud does not turn the radiator off within a minute and a half, or fails, its power is cut, and turning it on from Home Assistant restores it. If the radiators are not listed, Cointra is not answering right now: you can still save the interval and their IPs and relays are kept.",
         "data": {
-          "update_interval": "Cloud update interval (seconds)"
+          "update_interval": "Cloud update interval (seconds)",
+          "notify_entity": "Notify cuts through (optional)"
         }
       }
     },

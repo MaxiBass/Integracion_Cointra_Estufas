@@ -419,6 +419,62 @@ entrada, los mismos 3 dispositivos (con el mismo id, nombre, fabricante,
 modelo, tipo y padre) y las mismas 25 entidades; con 2026.12, el aviso sale con
 la 0.7.4 y desaparece con la 0.7.5.
 
+### 3.12. Corte local por relé cuando la nube no apaga (v0.8.0, 09/12/2026)
+
+**Qué pasó en casa el 09/12/2026.** La nube de Ferroli falló de 07:08 a 10:08
+(HTTP 500 y tiempos agotados; «Servidor Cointra» cayó seis veces) y el radiador
+de un dormitorio dejó de comunicarse con ella hacia las 06:52: de 08:09 a 09:13 la nube
+devolvía siempre 24,9 °C y «calentando», cuando lo normal es que cambie cada
+pocos minutos. Las 11 órdenes de apagar de esa mañana (móvil, pulsador Zigbee y
+otra cuenta) se aceptaron sin error, pero no llegaron al radiador: HA mostraba
+«apagado» 50 ms y, en la lectura siguiente, la nube volvía a decir
+«encendido». El ping a la estufa respondió todo el rato: lo colgado era su
+conexión con la nube, y solo se arregló cortándole la luz (reconectó hacia las
+09:20 y arrancó encendida, en el mismo modo).
+
+**Arreglo.** Cada radiador puede tener en las opciones el relé por el que pasa
+su corriente (en casa, un Sonoff ZBMINIR2 por radiador, de 10 A: 1500 W son
+unos 6,5 A; tienen el «modo relé desacoplado», así que su pulsador solo avisa a
+HA). Lógica en `rele.py`:
+
+- Apagar (`set_hvac_mode(off)`, y por tanto `turn_off` y `toggle`): primero por
+  la nube. Si da error, se corta el relé al momento. Si la acepta, a los
+  `VERIFICAR` = 90 s se refresca y, si el radiador no consta apagado (o la nube
+  no contesta), se corta el relé. Una orden nueva sobre ese radiador anula la
+  comprobación.
+- Si el relé no responde (p. ej. Zigbee2MQTT lo marca no disponible: le pasó a uno
+  a las 14:37 de ese día, y contestó en cuanto se le pidió el estado),
+  avisa y reintenta cada 60 s hasta 15 veces. HA ignora sin error las órdenes a
+  entidades no disponibles, así que se comprueba el estado antes.
+- Encender (`heat` o un preset): si el relé está cortado, primero se cierra; el
+  radiador arranca en su último estado. Si después la nube falla, error claro
+  diciendo que ya tiene corriente.
+- Con el relé cortado el termostato sale apagado (lo físico manda sobre la
+  nube) y sigue disponible aunque fallen la nube o el ping: si no, no se podría
+  volver a encender desde HA. Con relé y la nube caída también sigue
+  disponible, para poder apagarlo. Al volver la corriente se olvidan los fallos
+  de ping de cuando estaba cortado (`olvidar_ping`).
+- Avisos: notificación persistente `cointra_corte_local_<id>` (se quita al
+  devolver la corriente), `notify.send_message` a la entidad elegida y evento
+  `cointra_corte_local`.
+
+Los relés y la entidad `notify` van en `options` (`radiator_relays`,
+`notify_entity`), solo si se configuran: una instalación sin relé queda igual
+(simulada la actualización 0.7.5 → 0.8.0 sobre el mismo `.storage`: mismos
+dispositivos, entidades y estados).
+
+**Límites.** Una comprobación pendiente se pierde si HA se reinicia en esos 90 s.
+Mientras el relé está cortado, la app de Cointra no puede encender el radiador.
+No se detecta un radiador que deje de informar sin que nadie lo intente apagar
+(se descartó un vigilante así en §4.6).
+
+**Pruebas** (apartado «corte local por relé», con un relé de plantilla y la nube
+simulada aceptando órdenes que no llegan): el caso de casa corta el relé y avisa;
+apagado normal no lo toca; nube caída corta al momento y el termostato sigue
+disponible (el radiador sin relé, como antes); relé que no responde avisa y
+corta en cuanto vuelve; encender devuelve la corriente. 154 comprobaciones OK
+en HA 2026.12.0 y 2026.11.0.
+
 ## 4. Decisiones de diseño no obvias
 
 ### 4.1. Migración de YAML (`configuration.yaml`) a `config_flow` con `ConfigEntry`

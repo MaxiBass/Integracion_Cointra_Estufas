@@ -134,6 +134,9 @@ class NubeFalsa:
         self.api_caida = False  # /api/* responde 503 con cuerpo JSON
         self.instalaciones_raras = False
         self.radiadores_raros = False
+        # Radiadores que no reciben las órdenes: la nube contesta 200 y no
+        # cambia nada (pasó en casa el 09/12/2026, DECISIONES §3.12).
+        self.sin_llegar: set[str] = set()
         self.token: str | None = None
         self.refresh: str | None = None
         self.logins = 0
@@ -249,6 +252,8 @@ class NubeFalsa:
             list(self.radiadores) if cuerpo.get("idInstalacion") != 0 else list(cuerpo.get("Heaters", []))
         )
         for rid in objetivos:
+            if rid in self.sin_llegar:
+                continue
             for cambio in cuerpo["Cambios"]:
                 self._aplicar(self.radiadores[rid], cambio["Campo"], str(cambio["Valor"]))
         return web.json_response({"traza": f"COUNT: {len(objetivos)}"})
@@ -595,6 +600,7 @@ async def _recorrido(directorio: Path) -> None:
                 ("reconfigurar", _reconfigurar),
                 ("radiador dado de baja", _radiador_de_baja),
                 ("recarga", _recarga),
+                ("corte local", _corte_local),
                 ("borrar", _borrar),
             ):
                 await _paso(nombre, funcion(ctx))
@@ -1062,8 +1068,9 @@ async def _opciones(ctx) -> None:
 
     flujo = await hass.config_entries.options.async_init(entrada.entry_id)
     campos = [str(k) for k in flujo["data_schema"].schema]
-    comprobar(flujo.get("step_id") == "init" and campos == ["update_interval", "Salón", "Dormitorio"],
-              f"el formulario pide el intervalo y la IP de cada radiador {campos}")
+    comprobar(flujo.get("step_id") == "init" and campos == ["update_interval", "Salón", "Salón · relé",
+                                                         "Dormitorio", "Dormitorio · relé", "notify_entity"],
+              f"el formulario pide el intervalo, la IP y el relé de cada radiador y a quién avisar {campos}")
 
     rara =await hass.config_entries.options.async_configure(
         flujo["flow_id"], {"update_interval": 60, "Salón": "no-es-una-ip", "Dormitorio": IP_2}
@@ -1128,7 +1135,8 @@ async def _opciones(ctx) -> None:
     comprobar(entrada.state is ConfigEntryState.SETUP_RETRY, f"nube caída al arrancar → HA reintenta solo ({entrada.state})")
     flujo = await hass.config_entries.options.async_init(entrada.entry_id)
     campos = [str(k) for k in flujo["data_schema"].schema]
-    comprobar(campos == ["update_interval"], f"sin radiadores conocidos, solo se pide el intervalo {campos}")
+    comprobar(campos == ["update_interval", "notify_entity"],
+              f"sin radiadores conocidos, solo se pide el intervalo y a quién avisar {campos}")
     fin = await hass.config_entries.options.async_configure(flujo["flow_id"], {"update_interval": 60})
     nube.api_caida = False
     comprobar(entrada.data["radiator_ips"] == ips_originales,
@@ -1283,6 +1291,157 @@ async def _recarga(ctx) -> None:
     await hass.async_block_till_done()
     comprobar(entrada.state is ConfigEntryState.LOADED and len(ping.llamadas) > n, "y vuelve a cargar con su primer ping")
 
+
+
+async def _corte_local(ctx) -> None:
+    """Relé por el que pasa la corriente del radiador: apagar aunque la nube falle."""
+    from homeassistant.config_entries import ConfigEntryState
+    from homeassistant.setup import async_setup_component
+
+    from custom_components.cointra import rele as rele_mod
+
+    hass, nube, ping, entrada = ctx["hass"], ctx["nube"], ctx["ping"], ctx["entrada"]
+    print("\n  · corte local por relé")
+    # El relé: un switch de plantilla sobre un input_boolean, con otro para
+    # simular que no responde (como le pasó a un Sonoff en casa el 09/12).
+    assert await async_setup_component(hass, "input_boolean", {"input_boolean": {
+        "rele_salon": {"initial": True}, "rele_salon_responde": {"initial": True}}})
+    assert await async_setup_component(hass, "template", {"template": [{"switch": [{
+        "name": "Relé salón",
+        "unique_id": "rele_salon_prueba",
+        "state": "{{ is_state('input_boolean.rele_salon', 'on') }}",
+        "availability": "{{ is_state('input_boolean.rele_salon_responde', 'on') }}",
+        "turn_on": {"action": "input_boolean.turn_on", "target": {"entity_id": "input_boolean.rele_salon"}},
+        "turn_off": {"action": "input_boolean.turn_off", "target": {"entity_id": "input_boolean.rele_salon"}},
+    }]}]})
+    await hass.async_block_till_done()
+    avisos_notify: list[dict] = []
+
+    async def _notify(call):
+        avisos_notify.append(dict(call.data))
+
+    hass.services.async_register("notify", "send_message", _notify)
+    rele_mod.VERIFICAR, rele_mod.REINTENTO = 0.3, 0.3
+    con_corriente = lambda: hass.states.is_state("input_boolean.rele_salon", "on")  # noqa: E731
+
+    async def esperar(segundos: float = 0.6) -> None:
+        await asyncio.sleep(segundos)
+        await hass.async_block_till_done()
+
+    def aviso() -> str:
+        from homeassistant.components import persistent_notification
+
+        datos = persistent_notification._async_get_or_create_notifications(hass)
+        return (datos.get("cointra_corte_local_RAD000001") or {}).get("message", "")
+
+    # Alta del relé en las opciones (solo Salón; Dormitorio sigue sin relé).
+    flujo = await hass.config_entries.options.async_init(entrada.entry_id)
+    await hass.config_entries.options.async_configure(flujo["flow_id"], {
+        "update_interval": 60, "Salón": IP_1, "Dormitorio": IP_2,
+        "Salón · relé": "switch.rele_salon", "notify_entity": "notify.aviso_prueba"})
+    await hass.async_block_till_done()
+    comprobar(entrada.options.get("radiator_relays") == {"RAD000001": "switch.rele_salon"}
+              and entrada.options.get("notify_entity") == "notify.aviso_prueba"
+              and entrada.state is ConfigEntryState.LOADED,
+              f"el relé y a quién avisar se guardan en las opciones ({entrada.options})")
+    clima = _entidad(hass, "climate", "cointra_RAD000001_climate")
+    clima2 = _entidad(hass, "climate", "cointra_RAD000002_climate")
+    r1 = nube.radiadores["RAD000001"]
+    r1["Encendido"] = True
+    await entrada.runtime_data.async_refresh()
+    await hass.async_block_till_done()
+
+    # 1) Lo de hoy: la nube acepta el apagado, pero no llega al radiador.
+    nube.sin_llegar = {"RAD000001"}
+    ok = await _llamar(hass, "climate", "turn_off", {"entity_id": clima})
+    comprobar(ok and con_corriente(), "con la orden aceptada por la nube, al principio no se corta nada")
+    await esperar()
+    comprobar(not con_corriente() and hass.states.get(clima).state == "off",
+              f"si la estufa no confirma el apagado, se corta el relé y sale apagada ({hass.states.get(clima).state})")
+    comprobar("Salón" in aviso() and "relé" in aviso() and avisos_notify
+              and avisos_notify[-1].get("entity_id") == "notify.aviso_prueba" and "Salón" in avisos_notify[-1]["message"],
+              f"y avisa (notificación y notify elegido): {aviso()!r}")
+    ping.vivos = {IP_2}  # sin corriente no contesta al ping
+    for _ in range(3):
+        await entrada.runtime_data.async_ping_all()
+    await hass.async_block_till_done()
+    comprobar(hass.states.get(clima).state == "off", "cortada, sigue disponible aunque no conteste al ping")
+
+    # Encender devuelve primero la corriente.
+    nube.sin_llegar = set()
+    ping.vivos = {IP_1, IP_2}
+    ok = await _llamar(hass, "climate", "turn_on", {"entity_id": clima})
+    await hass.async_block_till_done()
+    comprobar(ok and con_corriente() and r1["Encendido"] is True and hass.states.get(clima).state == "heat"
+              and not aviso(),
+              "encender le devuelve la corriente, manda la orden y quita el aviso")
+
+    # 2) Normal: la nube aplica el apagado → no se toca el relé.
+    ok = await _llamar(hass, "climate", "turn_off", {"entity_id": clima})
+    await esperar()
+    comprobar(ok and con_corriente() and r1["Encendido"] is False,
+              "si la estufa se apaga por la nube, el relé no se toca")
+    await _llamar(hass, "climate", "turn_on", {"entity_id": clima})
+    await hass.async_block_till_done()
+
+    # 3) Nube caída: se corta al momento, sin error, y el termostato sigue disponible.
+    nube.api_caida = True
+    await entrada.runtime_data.async_refresh()
+    await hass.async_block_till_done()
+    comprobar(hass.states.get(clima).state != "unavailable"
+              and hass.states.get(clima2).state == "unavailable",
+              "con la nube caída, el termostato con relé sigue disponible (el que no tiene, no)")
+    ok = await _llamar(hass, "climate", "turn_off", {"entity_id": clima})
+    await hass.async_block_till_done()
+    comprobar(ok and not con_corriente() and hass.states.get(clima).state == "off",
+              "con la nube caída, apagar corta el relé al momento y no da error")
+    r2_antes = len(nube.puts)
+    await _llamar(hass, "climate", "turn_off", {"entity_id": clima2})
+    comprobar(len(nube.puts) == r2_antes and hass.states.get(clima2).state == "unavailable",
+              "el radiador sin relé, con la nube caída, sigue como antes: no disponible y no se le manda nada")
+    ok = await _llamar(hass, "climate", "turn_on", {"entity_id": clima})
+    await hass.async_block_till_done()
+    comprobar(not ok and con_corriente(),
+              "encender con la nube caída devuelve la corriente y avisa con un error (arranca en su último estado)")
+    nube.api_caida = False
+    await entrada.runtime_data.async_refresh()
+    await hass.async_block_till_done()
+
+    # 4) El relé no responde: avisa y lo reintenta hasta que vuelve.
+    r1["Encendido"] = True
+    await entrada.runtime_data.async_refresh()
+    nube.sin_llegar = {"RAD000001"}
+    await hass.services.async_call("input_boolean", "turn_off",
+                                   {"entity_id": "input_boolean.rele_salon_responde"}, blocking=True)
+    await hass.async_block_till_done()
+    await _llamar(hass, "climate", "turn_off", {"entity_id": clima})
+    await esperar()
+    comprobar(con_corriente() and "no responde" in aviso(),
+              f"si el relé no responde, avisa y no da el corte por hecho ({aviso()!r})")
+    await hass.services.async_call("input_boolean", "turn_on",
+                                   {"entity_id": "input_boolean.rele_salon_responde"}, blocking=True)
+    await esperar()
+    comprobar(not con_corriente(), "en cuanto vuelve a responder, corta")
+    nube.sin_llegar = set()
+
+    # 5) El relé se abre o se cierra a mano: el termostato lo refleja al momento.
+    await hass.services.async_call("input_boolean", "turn_on", {"entity_id": "input_boolean.rele_salon"}, blocking=True)
+    await hass.async_block_till_done()
+    comprobar(hass.states.get(clima).attributes.get("corte_local") is False
+              and hass.states.get(clima).attributes.get("rele") == "switch.rele_salon",
+              "el termostato dice qué relé tiene y si está cortado")
+
+    # 6) Una orden nueva anula la comprobación pendiente.
+    r1["Encendido"] = True
+    await entrada.runtime_data.async_refresh()
+    nube.sin_llegar = {"RAD000001"}
+    await _llamar(hass, "climate", "turn_off", {"entity_id": clima})
+    nube.sin_llegar = set()
+    await _llamar(hass, "climate", "turn_on", {"entity_id": clima})
+    await esperar()
+    comprobar(con_corriente(), "si se vuelve a encender antes de la comprobación, no se corta")
+
+    rele_mod.VERIFICAR, rele_mod.REINTENTO = 90, 60
 
 async def _borrar(ctx) -> None:
     hass, entrada = ctx["hass"], ctx["entrada"]

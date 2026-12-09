@@ -10,7 +10,9 @@ from homeassistant.helpers.event import async_track_time_interval
 
 from .api import CointraApiClient
 from .const import (
+    CONF_NOTIFY,
     CONF_RADIATOR_IPS,
+    CONF_RADIATOR_RELAYS,
     CONF_UPDATE_INTERVAL,
     DEFAULT_UPDATE_INTERVAL,
     DOMAIN,
@@ -18,6 +20,7 @@ from .const import (
 )
 from .coordinator import CointraCoordinator
 from .entity import cuenta_device_info
+from .rele import CorteLocal
 
 type CointraConfigEntry = ConfigEntry[CointraCoordinator]
 
@@ -38,6 +41,13 @@ async def async_setup_entry(hass: HomeAssistant, entry: CointraConfigEntry) -> b
     await coordinator.async_config_entry_first_refresh()
 
     entry.runtime_data = coordinator
+    coordinator.corte = CorteLocal(
+        hass,
+        coordinator,
+        dict(entry.options.get(CONF_RADIATOR_RELAYS, {})),
+        entry.options.get(CONF_NOTIFY) or None,
+    )
+    entry.async_on_unload(coordinator.corte.async_descargar)
 
     # Sin listener de actualización: las opciones recargan solas
     # (OptionsFlowWithReload) y reconfigurar/reauth también

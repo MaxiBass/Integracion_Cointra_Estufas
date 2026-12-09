@@ -446,6 +446,10 @@ HA). Lógica en `rele.py`:
   a las 14:37 de ese día, y contestó en cuanto se le pidió el estado),
   avisa y reintenta cada 60 s hasta 15 veces. HA ignora sin error las órdenes a
   entidades no disponibles, así que se comprueba el estado antes.
+- **v0.8.1:** solo `unavailable` cuenta como «no responde». Justo tras
+  reiniciar HA los Sonoff salen `unknown` hasta que informan (en casa, más de
+  un minuto el 09/12), y la 0.8.0 no les mandaba la orden. Con `unknown` se
+  manda igualmente.
 - Encender (`heat` o un preset): si el relé está cortado, primero se cierra; el
   radiador arranca en su último estado. Si después la nube falla, error claro
   diciendo que ya tiene corriente.

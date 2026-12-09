@@ -1305,11 +1305,14 @@ async def _corte_local(ctx) -> None:
     # El relé: un switch de plantilla sobre un input_boolean, con otro para
     # simular que no responde (como le pasó a un Sonoff en casa el 09/12).
     assert await async_setup_component(hass, "input_boolean", {"input_boolean": {
-        "rele_salon": {"initial": True}, "rele_salon_responde": {"initial": True}}})
+        "rele_salon": {"initial": True}, "rele_salon_responde": {"initial": True},
+        "rele_salon_conocido": {"initial": True}}})
     assert await async_setup_component(hass, "template", {"template": [{"switch": [{
         "name": "Relé salón",
         "unique_id": "rele_salon_prueba",
-        "state": "{{ is_state('input_boolean.rele_salon', 'on') }}",
+        # «unknown» mientras no se conoce su estado, como un Sonoff justo
+        # después de reiniciar HA (pasó en casa el 09/12).
+        "state": "{{ is_state('input_boolean.rele_salon', 'on') if is_state('input_boolean.rele_salon_conocido', 'on') else 'unknown' }}",
         "availability": "{{ is_state('input_boolean.rele_salon_responde', 'on') }}",
         "turn_on": {"action": "input_boolean.turn_on", "target": {"entity_id": "input_boolean.rele_salon"}},
         "turn_off": {"action": "input_boolean.turn_off", "target": {"entity_id": "input_boolean.rele_salon"}},
@@ -1423,6 +1426,29 @@ async def _corte_local(ctx) -> None:
     await esperar()
     comprobar(not con_corriente(), "en cuanto vuelve a responder, corta")
     nube.sin_llegar = set()
+
+    # 4b) Tras reiniciar HA el relé está «unknown» hasta que informa: se le
+    #     manda la orden igualmente (no es «no responde»).
+    await hass.services.async_call("input_boolean", "turn_on", {"entity_id": "input_boolean.rele_salon"}, blocking=True)
+    await hass.services.async_call("input_boolean", "turn_off",
+                                   {"entity_id": "input_boolean.rele_salon_conocido"}, blocking=True)
+    await hass.async_block_till_done()
+    nube.api_caida = True
+    await entrada.runtime_data.async_refresh()
+    await hass.async_block_till_done()
+    estado_rele = hass.states.get("switch.rele_salon").state
+    ok = await _llamar(hass, "climate", "turn_off", {"entity_id": clima})
+    await hass.async_block_till_done()
+    comprobar(estado_rele == "unknown" and ok and not con_corriente(),
+              f"con el relé en «unknown» (tras reiniciar) apagar lo corta igualmente ({estado_rele})")
+    await _llamar(hass, "climate", "turn_on", {"entity_id": clima})
+    await hass.async_block_till_done()
+    comprobar(con_corriente(), "y encender le devuelve la corriente igualmente")
+    await hass.services.async_call("input_boolean", "turn_on",
+                                   {"entity_id": "input_boolean.rele_salon_conocido"}, blocking=True)
+    nube.api_caida = False
+    await entrada.runtime_data.async_refresh()
+    await hass.async_block_till_done()
 
     # 5) El relé se abre o se cierra a mano: el termostato lo refleja al momento.
     await hass.services.async_call("input_boolean", "turn_on", {"entity_id": "input_boolean.rele_salon"}, blocking=True)

@@ -20,7 +20,7 @@ import logging
 from typing import TYPE_CHECKING
 
 from homeassistant.components import persistent_notification
-from homeassistant.const import STATE_OFF, STATE_ON
+from homeassistant.const import STATE_OFF, STATE_ON, STATE_UNAVAILABLE
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
 
@@ -115,7 +115,9 @@ class CorteLocal:
             return
         if estado == STATE_OFF:
             return
-        if estado != STATE_ON:
+        # Solo «unavailable» es «no responde». «unknown» es lo normal justo
+        # tras reiniciar HA, hasta que el Sonoff informa: se le manda la orden.
+        if estado == STATE_UNAVAILABLE:
             if intento == 1:
                 await self._avisar(
                     rid,
@@ -158,7 +160,7 @@ class CorteLocal:
         estado = self.estado(rid)
         if entidad is None or estado == STATE_ON:
             return
-        if estado != STATE_OFF:
+        if estado is None or estado == STATE_UNAVAILABLE:
             raise HomeAssistantError(
                 f"El relé de «{self._nombre(rid)}» ({entidad}) no responde: no puedo "
                 "devolverle la corriente para encenderla"

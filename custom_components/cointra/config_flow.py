@@ -13,9 +13,11 @@ from homeassistant.config_entries import ConfigEntry, ConfigEntryState, ConfigFl
 from homeassistant.const import CONF_PASSWORD, CONF_USERNAME
 from homeassistant.core import callback
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
+from homeassistant.helpers.selector import EntitySelector, EntitySelectorConfig
 
 from .api import CointraApiClient, CointraApiError, CointraAuthError
 from .const import (
+    CONF_NOTIFY,
     CONF_RADIATOR_IPS,
     CONF_UPDATE_INTERVAL,
     DEFAULT_UPDATE_INTERVAL,
@@ -274,7 +276,9 @@ class CointraOptionsFlow(config_entries.OptionsFlowWithReload):
                 new_ips = {
                     rid: ip for rid, ip in current_ips.items() if rid not in name_to_id.values()
                 } | nuevas
-                new_options = {CONF_UPDATE_INTERVAL: update_interval}
+                new_options: dict[str, Any] = {CONF_UPDATE_INTERVAL: update_interval}
+                if user_input.get(CONF_NOTIFY):
+                    new_options[CONF_NOTIFY] = user_input[CONF_NOTIFY]
                 cambia_intervalo = dict(entry.options) != new_options
                 # Las IPs van en `data`: se guardan aquí, sin recargar. Si
                 # además cambia el intervalo, HA recarga al guardar las
@@ -302,6 +306,11 @@ class CointraOptionsFlow(config_entries.OptionsFlowWithReload):
         for nombre, id_radiador in name_to_id.items():
             actual = escrito.get(nombre, current_ips.get(id_radiador, ""))
             schema_dict[vol.Optional(nombre, default=actual)] = str
+        # A quién avisar si una orden no llega al radiador (pendientes.py).
+        notificar = escrito.get(CONF_NOTIFY, self.config_entry.options.get(CONF_NOTIFY))
+        schema_dict[vol.Optional(CONF_NOTIFY, description={"suggested_value": notificar})] = (
+            EntitySelector(EntitySelectorConfig(domain="notify"))
+        )
 
         return self.async_show_form(
             step_id="init", data_schema=vol.Schema(schema_dict), errors=errors

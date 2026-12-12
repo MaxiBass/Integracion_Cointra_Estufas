@@ -25,6 +25,7 @@ DEFAULT_UPDATE_INTERVAL = 60  # segundos, refresco contra la nube de Cointra
 MIN_UPDATE_INTERVAL = 15  # por debajo de esto se arriesga rate-limit/bloqueo de cuenta
 
 CONF_RADIATOR_IPS = "radiator_ips"  # dict {IdRadiador: "192.168.x.x"}
+CONF_NOTIFY = "notify_entity"  # a quién avisar de las órdenes sin aplicar (opcional)
 
 PING_INTERVAL = timedelta(minutes=5)
 PING_TIMEOUT_SECONDS = 2

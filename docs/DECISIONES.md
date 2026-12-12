@@ -500,6 +500,38 @@ cambio que el número de versión. Los relés se quitaron también de las opcion
 de casa antes de instalarla. §3.12 queda como historia; `rele.py` sigue en el
 historial de git (e00205b, d94c808) por si se retoma con otro diseño.
 
+### 3.14. Órdenes pendientes: mostrar lo pedido y avisar si no llega (v0.9.0, 12/12/2026)
+
+Tras retirar el corte por relé (§3.13), quedaban dos problemas del 9 y el
+11-12/12, cuando la nube aceptaba las órdenes pero llegaban al radiador con
+minutos de retraso (o no llegaban):
+
+- **El estado bailaba.** Tras un PUT aceptado se parcheaba la caché, pero el
+  refresco de justo después traía de la nube el valor viejo: HA mostraba
+  «apagado» y a los 50 ms otra vez «encendido». Se volvía a pulsar, y con
+  los pulsadores (`climate.toggle`) la segunda pulsación mandaba otra vez
+  «apagar» (o, con el relé, encendía). Reproducido en las pruebas con la 0.8.2.
+- **Nadie se enteraba** de que la orden no había llegado.
+
+**Arreglo** (`pendientes.py`): cada orden aceptada queda pendiente por campo.
+Mientras la nube no devuelva ese valor, y como mucho `ESPERA` = 300 s, HA
+muestra el valor pedido encima de lo que diga la nube. Si la nube lo confirma,
+se olvida (y se quita un aviso anterior de ese radiador). Si pasan los 5 min,
+HA vuelve a mostrar lo que dice la nube y avisa con la notificación persistente
+`cointra_orden_sin_aplicar_<id>` y, si en Configurar se elige una entidad
+`notify` (`notify_entity` en `options`), también por ella. Una orden nueva del
+mismo campo sustituye a la pendiente. El aviso dice que puede llegar más tarde:
+5 min es una elección, no un límite medido de la nube.
+
+Límites: las órdenes pendientes viven en memoria (un reinicio las olvida) y la
+comprobación se hace en cada sondeo (60 s por defecto), así que el aviso llega
+entre 5 y 6 min después de la orden.
+
+Pruebas («órdenes pendientes»): con la 0.8.2 fallaban 6 comprobaciones del
+caso de casa; con la 0.9.0, 150 OK en HA 2026.12.0 y 2026.11.0. Simulada la
+actualización 0.8.2 → 0.9.0 sobre el mismo `.storage`: mismos dispositivos,
+entidades y estados.
+
 ## 4. Decisiones de diseño no obvias
 
 ### 4.1. Migración de YAML (`configuration.yaml`) a `config_flow` con `ConfigEntry`

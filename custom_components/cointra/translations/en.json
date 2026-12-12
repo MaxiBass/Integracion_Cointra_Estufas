@@ -45,9 +45,10 @@
     "step": {
       "init": {
         "title": "Cointra Electric options",
-        "description": "Adjust the refresh interval against the Cointra cloud and, optionally, each radiator's local IP so its real availability can be checked by ping every 5 minutes. If the radiators are not listed, Cointra is not answering right now: you can still save the interval and their IPs are kept.",
+        "description": "Adjust the refresh interval against the Cointra cloud and, optionally, each radiator's local IP so its real availability can be checked by ping every 5 minutes. If the radiators are not listed, Cointra is not answering right now: you can still save the interval and their IPs are kept. If an order does not reach a radiator within 5 minutes, a notification is created and, if you pick a notify entity, it is also sent through it.",
         "data": {
-          "update_interval": "Cloud update interval (seconds)"
+          "update_interval": "Cloud update interval (seconds)",
+          "notify_entity": "Notify unapplied orders through (optional)"
         }
       }
     },

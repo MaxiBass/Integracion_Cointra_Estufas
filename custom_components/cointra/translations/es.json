@@ -45,9 +45,10 @@
     "step": {
       "init": {
         "title": "Opciones de Cointra Electric",
-        "description": "Ajusta el intervalo de refresco contra la nube de Cointra y, opcionalmente, la IP local de cada radiador para poder comprobar su disponibilidad real por ping cada 5 minutos. Si no aparecen los radiadores es que Cointra no responde ahora mismo: puedes guardar el intervalo igualmente y sus IPs se conservan.",
+        "description": "Ajusta el intervalo de refresco contra la nube de Cointra y, opcionalmente, la IP local de cada radiador para poder comprobar su disponibilidad real por ping cada 5 minutos. Si no aparecen los radiadores es que Cointra no responde ahora mismo: puedes guardar el intervalo igualmente y sus IPs se conservan. Si una orden no llega a un radiador en 5 minutos, se avisa con una notificación y, si eliges una entidad de notificación, también por ella.",
         "data": {
-          "update_interval": "Intervalo de actualización con la nube (segundos)"
+          "update_interval": "Intervalo de actualización con la nube (segundos)",
+          "notify_entity": "Avisar de las órdenes sin aplicar por (opcional)"
         }
       }
     },

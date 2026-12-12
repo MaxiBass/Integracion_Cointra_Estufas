@@ -93,9 +93,13 @@ class CointraRadiadorEntity(CoordinatorEntity[CointraCoordinator]):
                 f"La nube de Cointra no ha aceptado el cambio en «{nombre}»: {err}"
             ) from err
 
+        parche = {c["Campo"]: _valor_de_cache(c["Valor"]) for c in cambios}
+        # Hasta que la nube lo confirme (o pasen unos minutos), se muestra lo
+        # pedido: el refresco de justo después suele traer aún el valor viejo
+        # (pendientes.py, DECISIONES §3.14).
+        self.coordinator.ordenes.registrar(self._radiador_id, parche)
         datos = dict(self.coordinator.data or {})
         if self._radiador_id in datos:
-            parche = {c["Campo"]: _valor_de_cache(c["Valor"]) for c in cambios}
             datos[self._radiador_id] = {**datos[self._radiador_id], **parche}
             self.coordinator.async_set_updated_data(datos)
         await self.coordinator.async_request_refresh()

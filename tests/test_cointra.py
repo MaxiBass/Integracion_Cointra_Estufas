@@ -134,6 +134,9 @@ class NubeFalsa:
         self.api_caida = False  # /api/* responde 503 con cuerpo JSON
         self.instalaciones_raras = False
         self.radiadores_raros = False
+        # Radiadores que no reciben las órdenes: la nube contesta 200 y no
+        # cambia nada (pasó en casa el 9 y el 11-12/12/2026, DECISIONES §3.14).
+        self.sin_llegar: set[str] = set()
         self.token: str | None = None
         self.refresh: str | None = None
         self.logins = 0
@@ -249,6 +252,8 @@ class NubeFalsa:
             list(self.radiadores) if cuerpo.get("idInstalacion") != 0 else list(cuerpo.get("Heaters", []))
         )
         for rid in objetivos:
+            if rid in self.sin_llegar:
+                continue
             for cambio in cuerpo["Cambios"]:
                 self._aplicar(self.radiadores[rid], cambio["Campo"], str(cambio["Valor"]))
         return web.json_response({"traza": f"COUNT: {len(objetivos)}"})
@@ -595,6 +600,7 @@ async def _recorrido(directorio: Path) -> None:
                 ("reconfigurar", _reconfigurar),
                 ("radiador dado de baja", _radiador_de_baja),
                 ("recarga", _recarga),
+                ("órdenes pendientes", _ordenes_pendientes),
                 ("borrar", _borrar),
             ):
                 await _paso(nombre, funcion(ctx))
@@ -1062,7 +1068,7 @@ async def _opciones(ctx) -> None:
 
     flujo = await hass.config_entries.options.async_init(entrada.entry_id)
     campos = [str(k) for k in flujo["data_schema"].schema]
-    comprobar(flujo.get("step_id") == "init" and campos == ["update_interval", "Salón", "Dormitorio"],
+    comprobar(flujo.get("step_id") == "init" and campos == ["update_interval", "Salón", "Dormitorio", "notify_entity"],
               f"el formulario pide el intervalo y la IP de cada radiador {campos}")
 
     rara =await hass.config_entries.options.async_configure(
@@ -1128,7 +1134,7 @@ async def _opciones(ctx) -> None:
     comprobar(entrada.state is ConfigEntryState.SETUP_RETRY, f"nube caída al arrancar → HA reintenta solo ({entrada.state})")
     flujo = await hass.config_entries.options.async_init(entrada.entry_id)
     campos = [str(k) for k in flujo["data_schema"].schema]
-    comprobar(campos == ["update_interval"], f"sin radiadores conocidos, solo se pide el intervalo {campos}")
+    comprobar(campos == ["update_interval", "notify_entity"], f"sin radiadores conocidos, solo se pide el intervalo {campos}")
     fin = await hass.config_entries.options.async_configure(flujo["flow_id"], {"update_interval": 60})
     nube.api_caida = False
     comprobar(entrada.data["radiator_ips"] == ips_originales,
@@ -1283,6 +1289,97 @@ async def _recarga(ctx) -> None:
     await hass.async_block_till_done()
     comprobar(entrada.state is ConfigEntryState.LOADED and len(ping.llamadas) > n, "y vuelve a cargar con su primer ping")
 
+
+
+async def _ordenes_pendientes(ctx) -> None:
+    """La nube acepta la orden, pero el radiador tarda en aplicarla o no la aplica."""
+    from homeassistant.components import persistent_notification
+
+    hass, nube, entrada = ctx["hass"], ctx["nube"], ctx["entrada"]
+    print("\n  · órdenes que la nube acepta pero no llegan")
+    avisos_notify: list[dict] = []
+
+    async def _notify(call):
+        avisos_notify.append(dict(call.data))
+
+    hass.services.async_register("notify", "send_message", _notify)
+    flujo = await hass.config_entries.options.async_init(entrada.entry_id)
+    datos_opciones = {"update_interval": 60, "Salón": IP_1, "Dormitorio": IP_2}
+    if "notify_entity" in [str(k) for k in flujo["data_schema"].schema]:
+        datos_opciones["notify_entity"] = "notify.aviso_prueba"
+    await hass.config_entries.options.async_configure(flujo["flow_id"], datos_opciones)
+    await hass.async_block_till_done()
+    comprobar(entrada.options.get("notify_entity") == "notify.aviso_prueba", "a quién avisar se guarda en las opciones")
+
+    coord = entrada.runtime_data
+    ordenes = getattr(coord, "ordenes", None)
+    resumen = lambda: ordenes.resumen() if ordenes else {}  # noqa: E731
+    clima = _entidad(hass, "climate", "cointra_RAD000001_climate")
+    r1 = nube.radiadores["RAD000001"]
+    r1["Encendido"] = True
+    await coord.async_refresh()
+    await hass.async_block_till_done()
+    estado = lambda: hass.states.get(clima).state  # noqa: E731
+
+    def aviso() -> str:
+        datos = persistent_notification._async_get_or_create_notifications(hass)
+        return (datos.get("cointra_orden_sin_aplicar_RAD000001") or {}).get("message", "")
+
+    async def refrescar() -> None:
+        await coord.async_refresh()
+        await hass.async_block_till_done()
+
+    # 1) Llega con retraso: HA mantiene «apagado» hasta que la nube lo confirma.
+    nube.sin_llegar = {"RAD000001"}
+    await hass.services.async_call("climate", "turn_off", {"entity_id": clima}, blocking=True)
+    await refrescar()
+    comprobar(estado() == "off",
+              f"tras apagar, aunque la nube siga diciendo «encendido», HA mantiene «apagado» ({estado()})")
+    await refrescar()
+    comprobar(estado() == "off", "también en los refrescos siguientes, mientras no pase la espera")
+    nube.sin_llegar = set()
+    r1["Encendido"] = False  # la orden llega por fin
+    await refrescar()
+    comprobar(estado() == "off" and not resumen() and not aviso(),
+              "cuando la nube lo confirma, se olvida la orden y no se avisa")
+
+    # 2) Un pulsador (toggle) mientras está pendiente hace lo que se ve.
+    r1["Encendido"] = True
+    await refrescar()
+    nube.sin_llegar = {"RAD000001"}
+    await hass.services.async_call("climate", "toggle", {"entity_id": clima}, blocking=True)
+    await refrescar()
+    comprobar(estado() == "off" and resumen().get("RAD000001", {}).get("Encendido", {}).get("valor") is False,
+              f"la primera pulsación apaga y HA lo mantiene mientras está pendiente ({estado()})")
+    puts = len(nube.puts)
+    await hass.services.async_call("climate", "toggle", {"entity_id": clima}, blocking=True)
+    await refrescar()
+    ultimo = nube.puts[-1]["Cambios"] if len(nube.puts) > puts else None
+    comprobar(ultimo == [{"Campo": "Encendido", "Valor": "true"}] and estado() == "heat",
+              f"pulsar dos veces apaga y vuelve a encender, como se ve en HA ({ultimo}, {estado()})")
+    comprobar("Encendido" not in resumen().get("RAD000001", {}),
+              "la orden nueva sustituye a la pendiente: como pide lo que ya dice la nube, queda confirmada")
+
+    # 3) No llega nunca: pasada la espera, HA muestra lo que dice la nube y avisa.
+    await hass.services.async_call("climate", "turn_off", {"entity_id": clima}, blocking=True)
+    await refrescar()
+    for campos in (ordenes._pendientes.values() if ordenes else []):
+        for campo, (valor, _hasta) in list(campos.items()):
+            campos[campo] = (valor, 0)  # ya caducada
+    await refrescar()
+    comprobar(estado() == "heat", f"pasada la espera, HA vuelve a mostrar lo que dice la nube ({estado()})")
+    comprobar("Salón" in aviso() and "apagar" in aviso() and not resumen(),
+              f"y avisa con una notificación: {aviso()!r}")
+    await hass.async_block_till_done()
+    comprobar(bool(avisos_notify) and avisos_notify[-1].get("entity_id") == "notify.aviso_prueba"
+              and "Salón" in avisos_notify[-1].get("message", ""),
+              "y por la entidad de notificación elegida")
+
+    # 4) Una orden que luego se confirma quita el aviso anterior.
+    nube.sin_llegar = set()
+    await hass.services.async_call("climate", "turn_off", {"entity_id": clima}, blocking=True)
+    await refrescar()
+    comprobar(estado() == "off" and not aviso(), "una orden confirmada después quita el aviso")
 
 async def _borrar(ctx) -> None:
     hass, entrada = ctx["hass"], ctx["entrada"]

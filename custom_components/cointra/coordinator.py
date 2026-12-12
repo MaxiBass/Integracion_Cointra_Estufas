@@ -16,6 +16,7 @@ from homeassistant.util import dt as dt_util
 
 from .api import CointraApiClient, CointraApiError, CointraAuthError
 from .const import (
+    CONF_NOTIFY,
     DOMAIN,
     PING_FAIL_THRESHOLD,
     PING_TIMEOUT_SECONDS,
@@ -23,6 +24,7 @@ from .const import (
     RETRY_AFTER_5XX,
     RETRY_AFTER_MAX,
 )
+from .pendientes import OrdenesPendientes
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -93,13 +95,16 @@ class CointraCoordinator(DataUpdateCoordinator[dict[str, dict[str, Any]]]):
         self.ping_status: dict[str, bool] = {}
         self.last_ping_ok: dict[str, str] = {}  # radiador_id -> ISO timestamp del último ping exitoso
         self.consecutive_fails: dict[str, int] = {}
+        # Órdenes aceptadas por la nube que el radiador aún no ha aplicado
+        # (pendientes.py, DECISIONES §3.14).
+        self.ordenes = OrdenesPendientes(hass, entry.options.get(CONF_NOTIFY) or None)
 
     async def _async_update_data(self) -> dict[str, dict[str, Any]]:
         try:
             if self.id_instalacion is None:
                 self.id_instalacion = await self.api.get_id_instalacion()
             radiadores = await self.api.get_radiadores(self.id_instalacion)
-            return {r["IdRadiador"]: r for r in radiadores}
+            return self.ordenes.aplicar({r["IdRadiador"]: r for r in radiadores})
         except CointraAuthError as err:
             raise ConfigEntryAuthFailed(
                 "Credenciales de Cointra rechazadas, reautenticación necesaria"

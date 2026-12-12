@@ -41,10 +41,17 @@ están disponibles, porque son los que avisan.
 Si la nube pide que se espere (HTTP 429) o falla (5xx), la siguiente
 consulta se aplaza lo que pida (o 5 y 2 minutos) en vez de insistir.
 
+La nube acepta las órdenes al momento, pero a veces tardan minutos en llegar
+al radiador. Tras una orden, Home Assistant muestra lo pedido hasta que la
+nube lo confirma (como mucho 5 minutos). Si no se confirma, vuelve a mostrar
+lo que dice la nube y avisa con una notificación y, si se elige en
+**Configurar**, también por una entidad de notificación (p. ej. Telegram).
+
 Además, en la ficha de la integración (Ajustes → Dispositivos y servicios):
 
 - **Configurar**: el intervalo de actualización con la nube (60 s por
-  defecto, mínimo 15) y la IP local de cada radiador.
+  defecto, mínimo 15), la IP local de cada radiador y a quién avisar de las
+  órdenes que no llegan.
 - **Reconfigurar**: cambia la cuenta (correo y contraseña) sin borrar la
   integración ni perder sus entidades.
 - Si Cointra deja de aceptar la contraseña, HA avisa y la pide de nuevo.

@@ -29,6 +29,8 @@ async def async_get_config_entry_diagnostics(
             "last_exception": repr(coordinator.last_exception) if coordinator.last_exception else None,
             "update_interval_s": coordinator.update_interval.total_seconds() if coordinator.update_interval else None,
         },
+        # Órdenes aceptadas que la nube aún no ha confirmado (pendientes.py).
+        "pending_orders": len(coordinator.ordenes.resumen()),
         # Tal como los devuelve la nube, para ver campos que la integración
         # no muestra. Mismo orden que `ping`.
         "radiators": [async_redact_data(r, TO_REDACT_RADIADOR) for r in radiadores.values()],

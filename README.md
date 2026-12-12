@@ -41,31 +41,10 @@ están disponibles, porque son los que avisan.
 Si la nube pide que se espere (HTTP 429) o falla (5xx), la siguiente
 consulta se aplaza lo que pida (o 5 y 2 minutos) en vez de insistir.
 
-### Corte local por relé (opcional)
-
-Si la corriente del radiador pasa por un relé que HA controla (un `switch`,
-p. ej. un Sonoff ZBMINIR2), se puede indicar en **Configurar** («<radiador>
-· relé»). Entonces, al apagar el radiador desde HA (panel, pulsador,
-automatización o voz):
-
-- la orden va por la nube, como siempre;
-- si la nube da error, se corta el relé al momento;
-- si la nube la acepta pero el radiador sigue encendido minuto y medio
-  después (la orden no le ha llegado), se corta el relé;
-- si el relé no responde, se reintenta cada minuto durante 15 minutos.
-
-Cada corte avisa con una notificación, por la entidad `notify` elegida en
-**Configurar** y con el evento `cointra_corte_local`. Al encender desde HA,
-primero se le devuelve la corriente (arranca en su último estado). Mientras
-el relé esté cortado, el termostato sale apagado aunque la nube diga otra
-cosa, sigue disponible aunque la nube o el ping fallen, y la app de Cointra
-no puede encenderlo.
-
 Además, en la ficha de la integración (Ajustes → Dispositivos y servicios):
 
 - **Configurar**: el intervalo de actualización con la nube (60 s por
-  defecto, mínimo 15), la IP local de cada radiador, su relé (opcional) y a
-  quién avisar de los cortes.
+  defecto, mínimo 15) y la IP local de cada radiador.
 - **Reconfigurar**: cambia la cuenta (correo y contraseña) sin borrar la
   integración ni perder sus entidades.
 - Si Cointra deja de aceptar la contraseña, HA avisa y la pide de nuevo.

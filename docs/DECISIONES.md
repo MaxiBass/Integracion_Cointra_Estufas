@@ -479,6 +479,27 @@ disponible (el radiador sin relé, como antes); relé que no responde avisa y
 corta en cuanto vuelve; encender devuelve la corriente. 154 comprobaciones OK
 en HA 2026.12.0 y 2026.11.0.
 
+### 3.13. Corte por relé retirado: vuelta a la 0.7.5 (v0.8.2, 12/12/2026)
+
+Decisión de Maxi tras los días 11 y 12/12. La nube volvió a fallar a ratos y
+aplicaba las órdenes con minutos de retraso (la app daba las estufas por
+«offline»), y el corte de §3.12 lo empeoró:
+
+- cortó el relé de estufas **ya apagadas** al apagarlas otra vez con la nube
+  caída (probablemente «Apaga estufas al armar», 11/12 09:11): quedaron sin
+  corriente unas diez horas;
+- a los 90 s cortaba aunque la orden llegara minutos después;
+- HA mostraba «apagado» y en 50 ms otra vez «encendido»; al volver a pulsar, el
+  `toggle` de los pulsadores veía el relé cortado como «apagado» y la
+  **encendía**;
+- en una estufa el relé volvió a «on» sin orden de HA entre 13 ms y 6 s después
+  de cortarlo (enlace Zigbee flojo, sin confirmar).
+
+La 0.8.2 es el código, las pruebas y el README de la 0.7.5 (f337643) sin más
+cambio que el número de versión. Los relés se quitaron también de las opciones
+de casa antes de instalarla. §3.12 queda como historia; `rele.py` sigue en el
+historial de git (e00205b, d94c808) por si se retoma con otro diseño.
+
 ## 4. Decisiones de diseño no obvias
 
 ### 4.1. Migración de YAML (`configuration.yaml`) a `config_flow` con `ConfigEntry`

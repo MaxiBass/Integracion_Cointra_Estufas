@@ -25,10 +25,6 @@ DEFAULT_UPDATE_INTERVAL = 60  # segundos, refresco contra la nube de Cointra
 MIN_UPDATE_INTERVAL = 15  # por debajo de esto se arriesga rate-limit/bloqueo de cuenta
 
 CONF_RADIATOR_IPS = "radiator_ips"  # dict {IdRadiador: "192.168.x.x"}
-# Opciones del corte local (rele.py): relé de cada radiador y a quién avisar.
-CONF_RADIATOR_RELAYS = "radiator_relays"  # dict {IdRadiador: "switch.x"}
-CONF_NOTIFY = "notify_entity"  # entity_id de notify, opcional
-SUFIJO_RELE = " · relé"  # campo del formulario: «<radiador> · relé»
 
 PING_INTERVAL = timedelta(minutes=5)
 PING_TIMEOUT_SECONDS = 2

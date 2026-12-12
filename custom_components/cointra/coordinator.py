@@ -14,8 +14,6 @@ from homeassistant.exceptions import ConfigEntryAuthFailed
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 from homeassistant.util import dt as dt_util
 
-from typing import TYPE_CHECKING
-
 from .api import CointraApiClient, CointraApiError, CointraAuthError
 from .const import (
     DOMAIN,
@@ -25,9 +23,6 @@ from .const import (
     RETRY_AFTER_5XX,
     RETRY_AFTER_MAX,
 )
-
-if TYPE_CHECKING:
-    from .rele import CorteLocal
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -92,8 +87,6 @@ class CointraCoordinator(DataUpdateCoordinator[dict[str, dict[str, Any]]]):
         self.api = api
         self.id_instalacion: int | None = None
         self.radiator_ips = radiator_ips
-        # Corte local por relé (rele.py); lo crea async_setup_entry.
-        self.corte: CorteLocal | None = None
         # Estado del ping por radiador. Si un radiador no tiene IP
         # configurada, simplemente no aparece aquí y se asume disponible
         # (no podemos comprobarlo, así que no penalizamos su disponibilidad).
@@ -120,15 +113,6 @@ class CointraCoordinator(DataUpdateCoordinator[dict[str, dict[str, Any]]]):
                 defecto = RETRY_AFTER_429 if err.status == 429 else RETRY_AFTER_5XX
                 retry_after = min(err.retry_after if err.retry_after is not None else defecto, RETRY_AFTER_MAX)
             raise UpdateFailed(f"Error comunicando con Cointra: {err}", retry_after=retry_after) from err
-
-    def olvidar_ping(self, radiador_id: str) -> None:
-        """Vuelve a dar el radiador por disponible hasta que el ping diga otra cosa.
-
-        Al devolverle la corriente por el relé (rele.py): los fallos de ping
-        de cuando estaba cortado no cuentan, y el debounce empieza de cero.
-        """
-        self.ping_status.pop(radiador_id, None)
-        self.consecutive_fails.pop(radiador_id, None)
 
     async def async_ping_all(self, *_now, contar_fallos: bool = True) -> None:
         """Hace ping a todos los radiadores con IP local configurada.

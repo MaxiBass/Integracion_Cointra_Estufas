@@ -13,18 +13,14 @@ from homeassistant.config_entries import ConfigEntry, ConfigEntryState, ConfigFl
 from homeassistant.const import CONF_PASSWORD, CONF_USERNAME
 from homeassistant.core import callback
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
-from homeassistant.helpers.selector import EntitySelector, EntitySelectorConfig
 
 from .api import CointraApiClient, CointraApiError, CointraAuthError
 from .const import (
-    CONF_NOTIFY,
     CONF_RADIATOR_IPS,
-    CONF_RADIATOR_RELAYS,
     CONF_UPDATE_INTERVAL,
     DEFAULT_UPDATE_INTERVAL,
     DOMAIN,
     MIN_UPDATE_INTERVAL,
-    SUFIJO_RELE,
 )
 
 _LOGGER = logging.getLogger(__name__)
@@ -250,7 +246,7 @@ class CointraConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
 
 
 class CointraOptionsFlow(config_entries.OptionsFlowWithReload):
-    """Permite ajustar el intervalo, las IPs locales y el corte local por relé.
+    """Permite ajustar el intervalo de actualización y las IPs locales.
 
     Recarga la entrada una sola vez: HA lo hace si cambia el intervalo (es
     lo que hace OptionsFlowWithReload al cambiar las opciones), y este
@@ -263,7 +259,6 @@ class CointraOptionsFlow(config_entries.OptionsFlowWithReload):
         radiadores = list(coordinator.data.values()) if coordinator and coordinator.data else []
         name_to_id = nombres_radiadores(radiadores)
         current_ips = self.config_entry.data.get(CONF_RADIATOR_IPS, {})
-        current_relays = self.config_entry.options.get(CONF_RADIATOR_RELAYS, {})
         errors: dict[str, str] = {}
         escrito: Mapping[str, Any] = {}
 
@@ -279,20 +274,7 @@ class CointraOptionsFlow(config_entries.OptionsFlowWithReload):
                 new_ips = {
                     rid: ip for rid, ip in current_ips.items() if rid not in name_to_id.values()
                 } | nuevas
-                new_options: dict[str, Any] = {CONF_UPDATE_INTERVAL: update_interval}
-                # Relés: como las IPs, los de radiadores que el formulario no
-                # muestra (nube caída al abrirlo) se conservan.
-                new_relays = {
-                    rid: rele for rid, rele in current_relays.items() if rid not in name_to_id.values()
-                } | {
-                    rid: rele
-                    for nombre, rid in name_to_id.items()
-                    if (rele := user_input.get(f"{nombre}{SUFIJO_RELE}"))
-                }
-                if new_relays:
-                    new_options[CONF_RADIATOR_RELAYS] = new_relays
-                if user_input.get(CONF_NOTIFY):
-                    new_options[CONF_NOTIFY] = user_input[CONF_NOTIFY]
+                new_options = {CONF_UPDATE_INTERVAL: update_interval}
                 cambia_intervalo = dict(entry.options) != new_options
                 # Las IPs van en `data`: se guardan aquí, sin recargar. Si
                 # además cambia el intervalo, HA recarga al guardar las
@@ -320,16 +302,6 @@ class CointraOptionsFlow(config_entries.OptionsFlowWithReload):
         for nombre, id_radiador in name_to_id.items():
             actual = escrito.get(nombre, current_ips.get(id_radiador, ""))
             schema_dict[vol.Optional(nombre, default=actual)] = str
-            # Relé por el que pasa su corriente (opcional): permite apagarlo
-            # aunque falle la nube (rele.py, DECISIONES §3.12).
-            rele = escrito.get(f"{nombre}{SUFIJO_RELE}", current_relays.get(id_radiador))
-            schema_dict[
-                vol.Optional(f"{nombre}{SUFIJO_RELE}", description={"suggested_value": rele})
-            ] = EntitySelector(EntitySelectorConfig(domain="switch"))
-        notificar = escrito.get(CONF_NOTIFY, self.config_entry.options.get(CONF_NOTIFY))
-        schema_dict[vol.Optional(CONF_NOTIFY, description={"suggested_value": notificar})] = (
-            EntitySelector(EntitySelectorConfig(domain="notify"))
-        )
 
         return self.async_show_form(
             step_id="init", data_schema=vol.Schema(schema_dict), errors=errors

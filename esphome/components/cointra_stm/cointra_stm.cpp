@@ -100,7 +100,8 @@ void CointraStm::loop() {
   }
 
   // Estado del WiFi: el original lo manda cada 30 s (el STM32 pinta el icono con él).
-  if (this->init_done_ && now - this->last_wifi_status_ > WIFI_STATUS_INTERVAL_MS) {
+  if (this->init_done_ && (now - this->last_wifi_status_ > WIFI_STATUS_INTERVAL_MS ||
+                            (!this->wifi_seen_ && network::is_connected()))) {
     this->last_wifi_status_ = now;
     this->send_wifi_status_();
   }
@@ -255,13 +256,20 @@ void CointraStm::send_esp_init_info_() {
 void CointraStm::send_wifi_status_() {
   // 8 bytes: [0] estado de la estacion (0 sin red, 1 sin IP, 2 conectada, 3 desconectada),
   // [1] modo WiFi (1 = estacion), [2] enlace con el servidor, [4..7] hora unix o 0.
-  // Los valores de [0] y [2] estan deducidos del codigo, sin ver en el cable.
+  // Nunca se le cuenta al STM32 que no hay WiFi: al recibir "desconectada" invierte los
+  // colores de la pantalla y se queda asi hasta que alguien toca un boton (visto en vivo).
+  // Pasaba en cada arranque y en cada microcorte. Antes de la primera conexion no se manda
+  // nada; despues, siempre "conectada". Si se cae el WiFi se ve en Home Assistant.
+  if (!this->wifi_seen_) {
+    if (!network::is_connected())
+      return;
+    this->wifi_seen_ = true;
+  }
   std::vector<uint8_t> d(8, 0);
-  const bool up = network::is_connected();
-  d[0] = up ? 2 : 3;
+  d[0] = 2;
   d[1] = 1;
-  d[2] = up ? 1 : 0;
-  wr32(d, 4, up ? this->now_unix_() : 0);
+  d[2] = 1;
+  wr32(d, 4, this->now_unix_());
   this->enqueue_(MSG_WIFI_STATUS_RESP, d);
 }
 

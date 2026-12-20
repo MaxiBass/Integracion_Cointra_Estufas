@@ -177,6 +177,7 @@ class CointraStm : public Component, public uart::UARTDevice {
   bool log_frames_{false};
   uint32_t last_refresh_{0};
   uint32_t last_wifi_status_{0};
+  bool wifi_seen_{false};  // ya ha habido WiFi desde el arranque
   uint32_t last_init_sent_{0};
   uint32_t last_time_sent_{0};
   bool time_sent_{false};

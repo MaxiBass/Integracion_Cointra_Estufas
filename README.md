@@ -90,3 +90,10 @@ nueva y algunos métodos solo existen desde la mínima.
 
 Arrancan un Home Assistant real con una nube de Cointra simulada en
 `127.0.0.1` y un ping simulado.
+
+## Control local con ESPHome (experimental)
+
+En [`esphome/`](esphome/LEEME.md) hay un componente de ESPHome que sustituye al
+programa de fábrica del módulo WiFi del radiador (ESP32-S2) y habla directamente
+con su STM32, sin pasar por la nube. Es independiente de esta integración, está
+en pruebas y exige abrir el radiador: lee antes su LEEME.

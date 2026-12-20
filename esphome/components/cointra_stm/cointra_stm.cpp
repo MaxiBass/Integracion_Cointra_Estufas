@@ -1,5 +1,6 @@
 #include "cointra_stm.h"
 
+#include <cmath>
 #include <cstring>
 #include <ctime>
 
@@ -192,6 +193,23 @@ void CointraStm::set_var(uint8_t index, uint32_t value, uint8_t size) {
   this->enqueue_(MSG_SET_VAR, d);
   // El STM32 no repite el informe tras un SET_VAR: se refleja ya el valor pedido.
   this->apply_var_(index, d.data() + 8, size);
+  this->notify_();
+}
+
+void CointraStm::set_comfort_temperature(float celsius) {
+  if (std::isnan(celsius) || celsius < 7.0f || celsius > 30.0f) {
+    ESP_LOGW(TAG, "Consigna fuera de rango: %.1f", celsius);
+    return;
+  }
+  const uint16_t half = (uint16_t) lroundf(celsius * 2.0f);
+  std::vector<uint8_t> d(10, 0);
+  wr32(d, 0, this->now_unix_());
+  wr32(d, 4, VAR_TC);
+  d[8] = half & 0xFF;
+  d[9] = half >> 8;
+  ESP_LOGI(TAG, "Consigna de confort %.1f C (SET_VAR 5 = %u)", celsius, half);
+  this->enqueue_(MSG_SET_VAR, d);
+  this->state_.tc = (int16_t) (half * 5);
   this->notify_();
 }
 

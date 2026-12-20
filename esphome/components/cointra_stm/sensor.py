@@ -23,7 +23,7 @@ CONFIG_SCHEMA = cv.Schema(
         ),
         cv.Optional(CONF_POWER_LIMIT): sensor.sensor_schema(
             accuracy_decimals=0,
-            unit_of_measurement="%",
+            unit_of_measurement="W",
             entity_category=ENTITY_CATEGORY_DIAGNOSTIC,
         ),
     }

@@ -101,3 +101,12 @@ La integración no guarda credenciales en el código: el correo y la
 contraseña de Cointra se introducen en el formulario de alta y HA los
 guarda en su propio almacenamiento (`.storage/core.config_entries`), fuera
 de este repositorio.
+
+## ESPHome (carpeta `esphome/`)
+
+Componente experimental para control local (ver `esphome/LEEME.md`).
+Los datos del WiFi para ESPHome ya están en el `secrets.yaml` del ESPHome de
+Home Assistant (`/config/esphome/secrets.yaml`, claves `wifi_ssid` y
+`wifi_password`): **no se le piden a Maxi**. `esphome/secrets.yaml` de este repo
+es una copia local (está en `.gitignore`) con esas dos claves más la de la API y
+la de OTA. Nunca se muestra su contenido ni se sube.

@@ -121,6 +121,9 @@ class CointraStm : public Component, public uart::UARTDevice {
 
   // Cambia una variable del STM32 (mensaje SET_VAR). size = 1, 2 o 4 bytes.
   void set_var(uint8_t index, uint32_t value, uint8_t size);
+  // Cambia la consigna de confort. En SET_VAR va en medios grados (visto en vivo:
+  // 215 dejo la consigna en 107,5 C); en los informes llega en decimas.
+  void set_comfort_temperature(float celsius);
   // Pide al STM32 los dos informes con todas las variables.
   void request_vars();
   // Envía una trama cualquiera (para pruebas desde una lambda).

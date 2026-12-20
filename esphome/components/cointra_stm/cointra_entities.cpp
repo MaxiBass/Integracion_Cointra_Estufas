@@ -60,12 +60,11 @@ void CointraClimate::control(const climate::ClimateCall &call) {
 
   if (call.get_target_temperature().has_value()) {
     const float t = *call.get_target_temperature();
-    const int16_t tenths = (int16_t) lroundf(t * 10.0f);
     // La consigna de confort es la unica que se cambia desde aqui.
-    if (this->parent_->state().mode == MODE_COMFORT || !s.valid) {
-      this->parent_->set_var(VAR_TC, (uint16_t) tenths, 2);
+    if (s.mode == MODE_COMFORT || !s.valid) {
+      this->parent_->set_comfort_temperature(t);
     } else {
-      ESP_LOGW(TAG, "La consigna solo se cambia en modo confort (modo actual %u)", this->parent_->state().mode);
+      ESP_LOGW(TAG, "La consigna solo se cambia en modo confort (modo actual %u)", s.mode);
     }
   }
   // set_var ya avisa a update_() con el estado nuevo.

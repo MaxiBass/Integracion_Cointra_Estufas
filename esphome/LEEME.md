@@ -4,7 +4,8 @@ Componente externo de ESPHome que sustituye al programa de fábrica del módulo 
 (ESP32-S2-MINI-1) y habla directamente con el STM32 que gobierna la resistencia,
 la pantalla y el teclado. Así el radiador se controla en local, sin la nube.
 
-**Estado: compila, pero todavía no se ha probado en un radiador.**
+**Estado: primera prueba en banco superada (sin 230 V): los dos chips se entienden,
+encender y cambiar la consigna funcionan. Falta probarlo con el radiador montado.**
 
 ## Qué hace
 
@@ -31,11 +32,16 @@ Comprobado con el radiador en marcha (programa original con el registro ampliado
 pines y velocidad, nombres y orden de los mensajes de arranque, posición de cada
 variable en los dos informes, y que encendido es la variable 2 y la consigna la 5.
 
-Deducido del código del programa original, **sin ver todavía en el cable**:
-- los bytes del mensaje «fijar variable» y de la confirmación (ACK sin datos);
-- el contenido de «estado del WiFi», «hora» y «presentación del ESP»;
-- los valores de modo 1, 2 y 4 (el 3, confort, sí está visto);
-- que la variable 1 es «calentando» y cómo se calcula la consigna en eco.
+Comprobado ya con ESPHome hablando con el STM32: CRC, confirmaciones, presentación,
+petición de variables (llegan los dos informes), la hora, encender y la consigna de
+confort. Ojo: en «fijar variable» la consigna va en **medios grados** (50 = 25,0 °C),
+aunque en los informes llega en décimas. El límite de potencia llega en vatios.
+
+Todavía sin comprobar:
+- los valores de modo 1, 2 y 4 (el 3, confort, sí está visto) y cambiar de modo;
+- que la variable 1 es «calentando» y cómo se calcula la consigna en eco;
+- la escala de las demás temperaturas al escribirlas (solo se escribe la de confort);
+- el contenido exacto de «estado del WiFi» (el icono de la pantalla).
 
 Sin hacer: modo manual, programas semanales, contadores de energía y actualización
 del STM32.

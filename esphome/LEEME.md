@@ -11,7 +11,7 @@ confort, cambio de modo, sonda y «calentando»). Sigue siendo experimental.**
 
 - Termostato (`climate`): encender y apagar, consigna de confort, temperatura de la
   sonda, si está calentando y el modo (confort, eco, antihielo, programa).
-- Sensores de código de error y de límite de potencia.
+- Sensores de código de error, potencia nominal y potencia estimada.
 - `id(stm).set_var(numero, valor, bytes)` para cambiar cualquier otra variable desde
   una lambda, y `id(stm).request_vars()` para pedir todas.
 - Con `log_frames: true` vuelca en el log cada mensaje enviado y recibido.
@@ -37,7 +37,7 @@ petición de variables (llegan los dos informes), la hora, encender y la consign
 confort. Ojo: en «fijar variable» la consigna va en **medios grados** (50 = 25,0 °C),
 aunque en los informes llega en décimas. El límite de potencia llega en vatios.
 
-Con el radiador montado: los cuatro modos (1 antihielo, 2 eco, 3 confort, 4 programa),
+Probado en dos radiadores de 1500 W. Con el radiador montado: los cuatro modos (1 antihielo, 2 eco, 3 confort, 4 programa),
 confirmados en el informe del STM32; «calentando» (variable 1); y los cambios hechos en
 el teclado, que llegan a ESPHome. Sin 230 V el STM32 da error 2 y una sonda de -1,5 °C.
 

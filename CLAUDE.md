@@ -1,112 +1,44 @@
 # Integracion_Cointra_Estufas
 
-Repositorio de la integración custom de Home Assistant "Cointra Electric"
-(radiadores WiFi Cointra/Ferroli) de Maxi. Es la **fuente de verdad** del
-código y la fuente desde la que HACS la instala.
+Componente de ESPHome para controlar en local los radiadores WiFi
+Cointra/Ferroli de Maxi. La integración de la nube que había aquí se retiró el
+20/12/2026 (última versión en el commit `a504768`); el nombre del repo se quedó.
 
-Es **público** a propósito, porque HACS no lee repos privados (se probó y
-da 404 incluso con GitHub autenticado; ver más abajo). Por eso:
+Es **público**, y tiene que seguir siéndolo: el ESPHome de Home Assistant descarga
+de aquí el componente (`github://MaxiBass/Integracion_Cointra_Estufas@main`). Por eso:
 
-- **Nunca** subir datos reales de la cuenta ni de casa: ni el correo, ni los
-  ids de la instalación o de los radiadores, ni sus nombres (son las
-  habitaciones), ni las IPs. Las pruebas y la documentación usan datos
-  inventados (`ana@example.com`, `RAD000001`, `10.0.0.x`).
-- Las comprobaciones con datos reales se hacen en el scratchpad de la sesión.
-
-## Entorno
-
-- Repo local: `~/Downloads/GitHub/Integracion_Cointra_Estufas`
-- HA real por Samba: `/Volumes/config` (si no está montado:
-  `osascript -e 'mount volume "smb://192.168.1.9/config"'`).
-  `/Volumes/config/custom_components/cointra` es donde la instala HACS.
-- Esta sesión puede hacer `git push` directamente (credenciales de `gh`);
-  el flujo y las reglas están en `~/.claude/CLAUDE.md`. Crear o borrar el
-  repo en GitHub se pregunta antes.
-- Un clasificador de seguridad automático puede bloquear `git add` sobre
-  archivos cuyo nombre suene a secreto (`credentials.py`, `token.py`,
-  etc.) aunque no tengan datos sensibles reales. Si pasa, que el usuario
-  haga ese `git add` puntual él mismo.
+- **No mover ni borrar `esphome/components/`**, ni cambiar el nombre del repo o su
+  visibilidad: los radiadores dejarían de poder compilarse y actualizarse.
+- **Nunca** subir datos reales de casa: claves, IPs, MAC, ni los nombres de los
+  radiadores (son las habitaciones). Tampoco los volcados del programa original,
+  que llevan dentro la clave del WiFi.
 
 ## Estructura
 
 ```
-custom_components/cointra/
-  api.py          cliente de la nube de Ferroli (sin HA): login OAuth, token, PUT
-  coordinator.py  sondeo de la nube y ping local a cada radiador
-  __init__.py     alta de la entrada, dispositivo de la cuenta, ping periódico
-  entity.py       dispositivo y disponibilidad comunes de cada radiador
-  climate.py, switch.py, number.py, sensor.py, binary_sensor.py, button.py
-  config_flow.py  alta, IPs locales, opciones, reconfigurar y reauth
-  diagnostics.py  diagnóstico descargable, sin datos personales
-  strings.json, translations/
-  brand/          icono propio (HA 2026.9 lo lee de aquí)
-docs/DECISIONES.md     por qué es así, mapa de la API; NO va en custom_components
-docs/icono/generar.py  dibuja brand/icon.png e icon@2x.png
-tests/test_cointra.py
+esphome/
+  LEEME.md                 protocolo, qué está comprobado y qué no, instalación
+  components/cointra_stm/  el componente
+  estufa-ejemplo.yaml      configuración de ejemplo
+  secrets.yaml.ejemplo     plantilla; secrets.yaml está en .gitignore
 ```
 
-`docs/` está fuera de `custom_components/cointra/` a propósito: HACS copia
-esa carpeta entera a `/config/custom_components/cointra`, y la
-documentación no tiene que viajar a la instalación real de HA.
+## Entorno
 
-## Antes de tocar nada, lee `docs/DECISIONES.md`
-
-En particular:
-
-- El PUT de un radiador lleva **`idInstalacion: 0`**; con el id real, la
-  nube aplica el cambio a todos los radiadores (§3.1).
-- La nube contesta 200 y **descarta en silencio** un número con «.0»: los
-  valores numéricos pasan siempre por `api.formatear_valor` (§3.3, §6.1).
-- `VentanasAbiertas` y `VentanasAbiertasStatus` son campos distintos (§3.2).
-- No cambiar ningún `unique_id`, los identificadores de los dispositivos ni
-  la forma de la entrada (§6.3).
+- Las configuraciones reales están en el ESPHome de Home Assistant
+  (`/Volumes/config/esphome/`; si no está montado:
+  `osascript -e 'mount volume "smb://IP_DE_HOME_ASSISTANT/config"'`).
+- Los datos del WiFi ya están en el `secrets.yaml` de ese ESPHome (claves
+  `wifi_ssid` y `wifi_password`): **no se le piden a Maxi**. `esphome/secrets.yaml`
+  de este repo es una copia local con esas dos claves más las de API y OTA. Nunca se
+  muestra su contenido ni se sube.
 
 ## Flujo para editar
 
-1. Editar en el repo, dentro de `custom_components/cointra/`.
-2. Pasar las pruebas (abajo).
-3. Commit y push (revisando antes el diff, ver `~/.claude/CLAUDE.md`).
-4. Subir la `version` de `manifest.json` cuando esté listo para probar: HACS
-   detecta la actualización por ese número.
-5. El usuario actualiza desde HACS y reinicia HA.
-
-No copiar directamente en `/Volumes/config/custom_components/cointra` sin
-editar antes en el repo: se perdería el historial de lo que realmente se
-probó.
-
-## Pruebas
-
-```bash
-python3 -m venv /tmp/hav
-/tmp/hav/bin/pip install homeassistant==2026.11.0 icmplib==3.0.4 pillow
-/tmp/hav/bin/python tests/test_cointra.py
-```
-
-El venv de `/tmp` lo borra a medias la limpieza de macOS; si `import
-homeassistant` falla, recrearlo con `python3 -m venv --clear /tmp/hav`.
-
-## Por qué este repo es público
-
-HACS usa una GitHub OAuth App con un único permiso, **"Access public
-information (read-only)"**: no hay forma de darle acceso a repos privados
-(a diferencia del Supervisor de HA, que sí admite un token en la URL para
-add-ons privados). Antes de hacerlo público se revisó que el código no
-tiene credenciales ni tokens. Lo único «sensible» que se publica es el
-contrato de la API no oficial de Cointra/Ferroli (`docs/DECISIONES.md`),
-reproducible por cualquiera con el mismo esfuerzo de ingeniería inversa.
-
-## Credenciales
-
-La integración no guarda credenciales en el código: el correo y la
-contraseña de Cointra se introducen en el formulario de alta y HA los
-guarda en su propio almacenamiento (`.storage/core.config_entries`), fuera
-de este repositorio.
-
-## ESPHome (carpeta `esphome/`)
-
-Componente experimental para control local (ver `esphome/LEEME.md`).
-Los datos del WiFi para ESPHome ya están en el `secrets.yaml` del ESPHome de
-Home Assistant (`/config/esphome/secrets.yaml`, claves `wifi_ssid` y
-`wifi_password`): **no se le piden a Maxi**. `esphome/secrets.yaml` de este repo
-es una copia local (está en `.gitignore`) con esas dos claves más la de la API y
-la de OTA. Nunca se muestra su contenido ni se sube.
+1. Editar en `esphome/components/cointra_stm/`.
+2. Compilar `estufa-ejemplo.yaml` con ESPHome (usa el componente local).
+3. Probar en un radiador por red (`esphome upload … --device IP`). Con los 230 V
+   puestos no se toca la placa ni se conecta el USB.
+4. Actualizar `LEEME.md` si cambia algo comprobado.
+5. Commit y push a `main`, revisando antes el diff. Lo que llega a `main` es lo que
+   usa el ESPHome de Home Assistant en la siguiente compilación.

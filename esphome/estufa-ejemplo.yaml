@@ -55,7 +55,7 @@ cointra_stm:
   uart_id: uart_stm
   time_id: hora_ha
   refresh_interval: 60s
-  log_frames: true
+  log_frames: false
 
 climate:
   - platform: cointra_stm

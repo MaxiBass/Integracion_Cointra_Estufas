@@ -174,7 +174,7 @@ class CointraStm : public Component, public uart::UARTDevice {
   time::RealTimeClock *time_{nullptr};
 #endif
   uint32_t refresh_interval_{60000};
-  bool log_frames_{true};
+  bool log_frames_{false};
   uint32_t last_refresh_{0};
   uint32_t last_wifi_status_{0};
   uint32_t last_init_sent_{0};

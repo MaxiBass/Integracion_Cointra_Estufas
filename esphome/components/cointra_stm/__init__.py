@@ -30,7 +30,7 @@ CONFIG_SCHEMA = (
                 CONF_REFRESH_INTERVAL, default="60s"
             ): cv.positive_time_period_milliseconds,
             # Vuelca en el log (nivel DEBUG) cada trama enviada y recibida.
-            cv.Optional(CONF_LOG_FRAMES, default=True): cv.boolean,
+            cv.Optional(CONF_LOG_FRAMES, default=False): cv.boolean,
         }
     )
     .extend(cv.COMPONENT_SCHEMA)

@@ -10,11 +10,11 @@ confort, cambio de modo, sonda y «calentando»). Sigue siendo experimental.**
 ## Qué hace
 
 - Termostato (`climate`): encender y apagar, consigna de confort, temperatura de la
-  sonda, si está calentando y el modo (confort, eco, antihielo, programa).
+  sonda, si está calentando y el modo (confort, eco, antihielo).
 - Sensores de código de error, potencia nominal y potencia estimada.
 - `id(stm).set_var(numero, valor, bytes)` para cambiar cualquier otra variable desde
   una lambda, y `id(stm).request_vars()` para pedir todas.
-- Con `log_frames: true` vuelca en el log cada mensaje enviado y recibido.
+- Con `log_frames: true` (apagado por defecto) vuelca en el log cada mensaje enviado y recibido.
 
 El termostato de verdad sigue siendo el STM32: si el ESP se cuelga o pierde el WiFi,
 el radiador sigue regulando y se maneja desde su teclado.
@@ -59,6 +59,10 @@ Todavía sin comprobar:
 - cómo se calcula la consigna en eco;
 - el aviso de ventana abierta con una ventana de verdad;
 - el contenido exacto de «estado del WiFi» (el icono de la pantalla).
+
+El modo programa no se ofrece: sus horarios no se pueden editar desde aquí y sin ellos
+el radiador se queda en 7 °C. Si se pone en el teclado, el termostato sale sin ningún
+modo y al encenderlo desde Home Assistant pasa a confort.
 
 Sin hacer: modo manual, programas semanales, contadores de energía y actualización
 del STM32.

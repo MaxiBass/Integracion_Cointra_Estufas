@@ -10,10 +10,9 @@ namespace cointra_stm {
 
 static const char *const TAG = "cointra_stm.climate";
 static const char *const PRESET_ANTIFROST = "Antihielo";
-static const char *const PRESET_PROGRAM = "Programa";
 
 void CointraClimate::setup() {
-  this->set_supported_custom_presets({PRESET_ANTIFROST, PRESET_PROGRAM});
+  this->set_supported_custom_presets({PRESET_ANTIFROST});
   this->parent_->add_on_state_callback([this]() { this->update_(); });
 }
 
@@ -36,6 +35,11 @@ void CointraClimate::control(const climate::ClimateCall &call) {
 
   if (call.get_mode().has_value()) {
     const bool on = *call.get_mode() != climate::CLIMATE_MODE_OFF;
+    // El modo programa no se ofrece: los horarios no se pueden editar desde aqui y sin
+    // ellos el radiador se queda en 7 C. Si lo dejaron puesto en el teclado, al encender
+    // desde aqui se pasa a confort.
+    if (on && s.mode == MODE_PROGRAM && !call.get_preset().has_value() && !call.has_custom_preset())
+      this->parent_->set_var(VAR_MODE, MODE_COMFORT, 1);
     this->parent_->set_var(VAR_ON, on ? 1 : 0, 1);
   }
 
@@ -53,8 +57,6 @@ void CointraClimate::control(const climate::ClimateCall &call) {
   } else if (call.has_custom_preset()) {
     if (call.get_custom_preset() == PRESET_ANTIFROST) {
       this->parent_->set_var(VAR_MODE, MODE_ANTIFROST, 1);
-    } else if (call.get_custom_preset() == PRESET_PROGRAM) {
-      this->parent_->set_var(VAR_MODE, MODE_PROGRAM, 1);
     }
   }
 
@@ -99,7 +101,9 @@ void CointraClimate::update_() {
       target = s.ta / 10.0f;
       break;
     case MODE_PROGRAM:
-      this->set_custom_preset_(PRESET_PROGRAM);
+      // Solo se puede poner en el teclado; aqui se muestra sin ningun modo.
+      this->preset.reset();
+      this->clear_custom_preset_();
       target = s.tset > 0 ? s.tset / 10.0f : s.tc / 10.0f;
       break;
     default:

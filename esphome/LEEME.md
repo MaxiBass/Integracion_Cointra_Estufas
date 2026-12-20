@@ -49,9 +49,14 @@ variable 32 es la potencia nominal en vatios. La temperatura antihielo es fija: 
 se queda en 7 °C pida lo que se le pida. La potencia estimada es nominal x límite mientras
 calienta, no una medida.
 
+Límite de potencia, medido con el contador de la casa: funciona por tiempo, en ciclos de
+2 minutos. Al 50 % está 1 minuto a plena potencia y 1 minuto parado, así que baja la media
+pero **no el pico**: no sirve para no pasarse de la potencia contratada. «Calentando»
+sigue activo en las pausas y la potencia estimada es la media. El cambio se aplica al
+empezar el ciclo siguiente. Un radiador de 1500 W nominales tomaba unos 1420 W.
+
 Todavía sin comprobar:
 - cómo se calcula la consigna en eco;
-- que el radiador gaste menos con el límite de potencia (el STM32 lo acepta, no se ha medido);
 - el aviso de ventana abierta con una ventana de verdad;
 - el contenido exacto de «estado del WiFi» (el icono de la pantalla).
 

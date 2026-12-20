@@ -48,13 +48,13 @@ enum MsgType : uint8_t {
 // Número de cada variable del STM32 (el mismo que usa el firmware original).
 enum Var : uint8_t {
   VAR_TS = 0,      // temperatura de la sonda, décimas de °C (int16)
-  VAR_HEAT = 1,    // calentando (por descarte; sin confirmar)
+  VAR_HEAT = 1,    // calentando
   VAR_ON = 2,      // encendida / apagada
   VAR_EASY = 3,
   VAR_MODE = 4,    // 1 antihielo, 2 eco, 3 confort, 4 programa
   VAR_TC = 5,      // consigna de confort, décimas de °C
   VAR_DTE = 6,     // diferencia de eco, décimas de °C
-  VAR_TA = 7,      // temperatura antihielo, décimas de °C
+  VAR_TA = 7,      // temperatura antihielo, décimas de °C (fija: no admite cambios)
   VAR_MEND = 8,    // fin del modo manual (hora unix)
   VAR_TM = 9,      // temperatura del modo manual, décimas de °C
   VAR_MAN = 10,
@@ -73,8 +73,8 @@ enum Var : uint8_t {
   VAR_LIGHTT = 29, // duración del brillo
   VAR_SW = 30,     // versión del STM32 (texto)
   VAR_EH = 31,
-  VAR_P = 32,      // límite de potencia
-  VAR_LP = 33,
+  VAR_P = 32,      // potencia nominal, vatios
+  VAR_LP = 33,     // límite de potencia, %
 };
 
 enum Mode : uint8_t { MODE_ANTIFROST = 1, MODE_ECO = 2, MODE_COMFORT = 3, MODE_PROGRAM = 4 };
@@ -122,9 +122,9 @@ class CointraStm : public Component, public uart::UARTDevice {
 
   // Cambia una variable del STM32 (mensaje SET_VAR). size = 1, 2 o 4 bytes.
   void set_var(uint8_t index, uint32_t value, uint8_t size);
-  // Cambia la consigna de confort. En SET_VAR va en medios grados (visto en vivo:
-  // 215 dejo la consigna en 107,5 C); en los informes llega en decimas.
-  void set_comfort_temperature(float celsius);
+  // Cambia una temperatura (VAR_TC o VAR_DTE). En SET_VAR van en medios grados
+  // (visto en vivo: 215 dejo la consigna en 107,5 C); en los informes llegan en decimas.
+  void set_temperature(Var index, float celsius);
   // Pide al STM32 los dos informes con todas las variables.
   void request_vars();
   // Envía una trama cualquiera (para pruebas desde una lambda).

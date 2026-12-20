@@ -62,7 +62,7 @@ void CointraClimate::control(const climate::ClimateCall &call) {
     const float t = *call.get_target_temperature();
     // La consigna de confort es la unica que se cambia desde aqui.
     if (s.mode == MODE_COMFORT || !s.valid) {
-      this->parent_->set_comfort_temperature(t);
+      this->parent_->set_temperature(VAR_TC, t);
     } else {
       ESP_LOGW(TAG, "La consigna solo se cambia en modo confort (modo actual %u)", s.mode);
     }
@@ -111,15 +111,33 @@ void CointraClimate::update_() {
 }
 
 #ifdef USE_SENSOR
+static void publish_if_changed(sensor::Sensor *s, float v) {
+  if (s != nullptr && (!s->has_state() || s->state != v))
+    s->publish_state(v);
+}
+
 void CointraSensors::setup() {
   this->parent_->add_on_state_callback([this]() {
     const StmState &s = this->parent_->state();
-    if (!s.valid)
-      return;
-    if (this->error_ != nullptr && (!this->error_->has_state() || this->error_->state != s.err))
-      this->error_->publish_state(s.err);
-    if (this->power_limit_ != nullptr && (!this->power_limit_->has_state() || this->power_limit_->state != s.p))
-      this->power_limit_->publish_state(s.p);
+    if (s.valid)
+      publish_if_changed(this->error_, s.err);
+    if (s.valid2)
+      publish_if_changed(this->nominal_power_, s.p);
+    // Estimacion, no medida: potencia nominal por el limite, solo mientras calienta.
+    if (s.valid && s.valid2)
+      publish_if_changed(this->estimated_power_, s.on && s.heat ? s.p * s.lp / 100.0f : 0.0f);
+  });
+}
+#endif
+
+#ifdef USE_BINARY_SENSOR
+void CointraBinarySensors::setup() {
+  this->parent_->add_on_state_callback([this]() {
+    const StmState &s = this->parent_->state();
+    if (s.valid && this->heating_ != nullptr)
+      this->heating_->publish_state(s.on && s.heat);
+    if (s.valid2 && this->open_window_ != nullptr)
+      this->open_window_->publish_state(s.wins != 0);
   });
 }
 #endif
@@ -128,17 +146,29 @@ void CointraSensors::setup() {
 void CointraNumber::setup() {
   this->parent_->add_on_state_callback([this]() {
     const StmState &s = this->parent_->state();
-    if (!s.valid2)
+    // La bajada en eco llega en el informe 1; el resto, en el 2.
+    if (this->index_ == VAR_DTE ? !s.valid : !s.valid2)
       return;
-    const float v = this->index_ == VAR_LIGHTT ? s.lightt : s.light;
+    float v;
+    switch (this->index_) {
+      case VAR_DTE: v = s.dte / 10.0f; break;
+      case VAR_LIGHT: v = s.light; break;
+      case VAR_LIGHTT: v = s.lightt; break;
+      case VAR_LP: v = s.lp; break;
+      default: return;
+    }
     if (!this->has_state() || this->state != v)
       this->publish_state(v);
   });
 }
 
 void CointraNumber::control(float value) {
-  // number ya ha comprobado los limites. set_var refleja el valor al momento.
-  this->parent_->set_var(this->index_, (uint32_t) lroundf(value), 1);
+  // number ya ha comprobado los limites. El valor pedido se refleja al momento.
+  if (this->index_ == VAR_DTE) {
+    this->parent_->set_temperature(this->index_, value);
+  } else {
+    this->parent_->set_var(this->index_, (uint32_t) lroundf(value), 1);
+  }
 }
 #endif
 
@@ -147,7 +177,7 @@ void CointraSwitch::setup() {
   this->parent_->add_on_state_callback([this]() {
     const StmState &s = this->parent_->state();
     if (s.valid2)
-      this->publish_state(s.lock != 0);
+      this->publish_state((this->index_ == VAR_WINE ? s.wine : s.lock) != 0);
   });
 }
 

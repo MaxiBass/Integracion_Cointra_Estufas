@@ -65,11 +65,20 @@ sensor:
   - platform: cointra_stm
     error_code:
       name: Código de error
-    power_limit:
-      name: Límite de potencia
+    nominal_power:
+      name: Potencia nominal
+    estimated_power:
+      name: Potencia estimada
   - platform: wifi_signal
     name: Señal WiFi
     update_interval: 60s
+
+binary_sensor:
+  - platform: cointra_stm
+    heating:
+      name: Calentando
+    open_window:
+      name: Ventana abierta
 
 number:
   - platform: cointra_stm
@@ -77,11 +86,17 @@ number:
       name: Brillo de pantalla
     brightness_duration:
       name: Duración del brillo
+    power_limit:
+      name: Límite de potencia
+    eco_offset:
+      name: Bajada en eco
 
 switch:
   - platform: cointra_stm
     keypad_lock:
       name: Bloqueo de teclado
+    window_detection:
+      name: Detección de ventana abierta
 
 button:
   - platform: template

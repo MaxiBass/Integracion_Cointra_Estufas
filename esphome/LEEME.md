@@ -41,14 +41,18 @@ Con el radiador montado: los cuatro modos (1 antihielo, 2 eco, 3 confort, 4 prog
 confirmados en el informe del STM32; «calentando» (variable 1); y los cambios hechos en
 el teclado, que llegan a ESPHome. Sin 230 V el STM32 da error 2 y una sonda de -1,5 °C.
 
-Ajustes de pantalla y teclado, probados uno a uno y confirmados en el informe: brillo
-(0-100 %), duración del brillo (1-240 s) y bloqueo del teclado. Se escriben con un byte.
-En el informe, el bloqueo (26) y el límite de potencia (33, en %) también son de un byte
-y van seguidos de otro de relleno (0x55). La variable 32 es la potencia nominal en vatios.
+Ajustes probados uno a uno y confirmados en el informe: brillo (0-100 %), duración del
+brillo (1-240 s), bloqueo del teclado, detección de ventana abierta y límite de potencia
+(%), todos de un byte; y la bajada en eco, en medios grados como la consigna. En el
+informe, el bloqueo (26) y el límite (33) van seguidos de un byte de relleno (0x55). La
+variable 32 es la potencia nominal en vatios. La temperatura antihielo es fija: el STM32
+se queda en 7 °C pida lo que se le pida. La potencia estimada es nominal x límite mientras
+calienta, no una medida.
 
 Todavía sin comprobar:
 - cómo se calcula la consigna en eco;
-- la escala de las demás temperaturas al escribirlas (solo se escribe la de confort);
+- que el radiador gaste menos con el límite de potencia (el STM32 lo acepta, no se ha medido);
+- el aviso de ventana abierta con una ventana de verdad;
 - el contenido exacto de «estado del WiFi» (el icono de la pantalla).
 
 Sin hacer: modo manual, programas semanales, contadores de energía y actualización

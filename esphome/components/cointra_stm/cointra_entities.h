@@ -6,6 +6,9 @@
 #ifdef USE_SENSOR
 #include "esphome/components/sensor/sensor.h"
 #endif
+#ifdef USE_BINARY_SENSOR
+#include "esphome/components/binary_sensor/binary_sensor.h"
+#endif
 #ifdef USE_NUMBER
 #include "esphome/components/number/number.h"
 #endif
@@ -35,18 +38,35 @@ class CointraSensors : public Component {
  public:
   void set_parent(CointraStm *parent) { this->parent_ = parent; }
   void set_error_sensor(sensor::Sensor *s) { this->error_ = s; }
-  void set_power_limit_sensor(sensor::Sensor *s) { this->power_limit_ = s; }
+  void set_nominal_power_sensor(sensor::Sensor *s) { this->nominal_power_ = s; }
+  void set_estimated_power_sensor(sensor::Sensor *s) { this->estimated_power_ = s; }
   void setup() override;
 
  protected:
   CointraStm *parent_{nullptr};
   sensor::Sensor *error_{nullptr};
-  sensor::Sensor *power_limit_{nullptr};
+  sensor::Sensor *nominal_power_{nullptr};
+  sensor::Sensor *estimated_power_{nullptr};
+};
+#endif
+
+#ifdef USE_BINARY_SENSOR
+class CointraBinarySensors : public Component {
+ public:
+  void set_parent(CointraStm *parent) { this->parent_ = parent; }
+  void set_heating_sensor(binary_sensor::BinarySensor *s) { this->heating_ = s; }
+  void set_open_window_sensor(binary_sensor::BinarySensor *s) { this->open_window_ = s; }
+  void setup() override;
+
+ protected:
+  CointraStm *parent_{nullptr};
+  binary_sensor::BinarySensor *heating_{nullptr};
+  binary_sensor::BinarySensor *open_window_{nullptr};
 };
 #endif
 
 #ifdef USE_NUMBER
-// Ajuste numérico de un byte (brillo de la pantalla y su duración).
+// Ajuste numérico: brillo, duración del brillo, límite de potencia y temperaturas.
 class CointraNumber : public number::Number, public Component {
  public:
   void set_parent(CointraStm *parent) { this->parent_ = parent; }
@@ -62,7 +82,7 @@ class CointraNumber : public number::Number, public Component {
 #endif
 
 #ifdef USE_SWITCH
-// Ajuste de sí o no (bloqueo del teclado).
+// Ajuste de sí o no: bloqueo del teclado y detección de ventana abierta.
 class CointraSwitch : public switch_::Switch, public Component {
  public:
   void set_parent(CointraStm *parent) { this->parent_ = parent; }

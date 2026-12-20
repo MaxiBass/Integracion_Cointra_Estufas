@@ -198,20 +198,30 @@ void CointraStm::set_var(uint8_t index, uint32_t value, uint8_t size) {
   this->refresh_soon_();
 }
 
-void CointraStm::set_comfort_temperature(float celsius) {
-  if (std::isnan(celsius) || celsius < 7.0f || celsius > 30.0f) {
-    ESP_LOGW(TAG, "Consigna fuera de rango: %.1f", celsius);
+void CointraStm::set_temperature(Var index, float celsius) {
+  // Limites de seguridad: una consigna nunca sale de aqui con un valor absurdo.
+  float lo, hi;
+  int16_t *field;
+  switch (index) {
+    case VAR_TC: lo = 7.0f; hi = 30.0f; field = &this->state_.tc; break;
+    case VAR_DTE: lo = 0.5f; hi = 6.0f; field = &this->state_.dte; break;
+    default:
+      ESP_LOGE(TAG, "La variable %u no es una temperatura que se pueda cambiar", index);
+      return;
+  }
+  if (std::isnan(celsius) || celsius < lo || celsius > hi) {
+    ESP_LOGW(TAG, "Temperatura fuera de rango para la variable %u: %.1f", index, celsius);
     return;
   }
   const uint16_t half = (uint16_t) lroundf(celsius * 2.0f);
   std::vector<uint8_t> d(10, 0);
   wr32(d, 0, this->now_unix_());
-  wr32(d, 4, VAR_TC);
+  wr32(d, 4, index);
   d[8] = half & 0xFF;
   d[9] = half >> 8;
-  ESP_LOGI(TAG, "Consigna de confort %.1f C (SET_VAR 5 = %u)", celsius, half);
+  ESP_LOGI(TAG, "Temperatura %.1f C (SET_VAR %u = %u)", celsius, index, half);
   this->enqueue_(MSG_SET_VAR, d);
-  this->state_.tc = (int16_t) (half * 5);
+  *field = (int16_t) (half * 5);
   this->notify_();
   this->refresh_soon_();
 }

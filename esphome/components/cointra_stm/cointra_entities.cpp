@@ -124,5 +124,35 @@ void CointraSensors::setup() {
 }
 #endif
 
+#ifdef USE_NUMBER
+void CointraNumber::setup() {
+  this->parent_->add_on_state_callback([this]() {
+    const StmState &s = this->parent_->state();
+    if (!s.valid2)
+      return;
+    const float v = this->index_ == VAR_LIGHTT ? s.lightt : s.light;
+    if (!this->has_state() || this->state != v)
+      this->publish_state(v);
+  });
+}
+
+void CointraNumber::control(float value) {
+  // number ya ha comprobado los limites. set_var refleja el valor al momento.
+  this->parent_->set_var(this->index_, (uint32_t) lroundf(value), 1);
+}
+#endif
+
+#ifdef USE_SWITCH
+void CointraSwitch::setup() {
+  this->parent_->add_on_state_callback([this]() {
+    const StmState &s = this->parent_->state();
+    if (s.valid2)
+      this->publish_state(s.lock != 0);
+  });
+}
+
+void CointraSwitch::write_state(bool state) { this->parent_->set_var(this->index_, state ? 1 : 0, 1); }
+#endif
+
 }  // namespace cointra_stm
 }  // namespace esphome

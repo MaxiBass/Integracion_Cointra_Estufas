@@ -81,6 +81,7 @@ enum Mode : uint8_t { MODE_ANTIFROST = 1, MODE_ECO = 2, MODE_COMFORT = 3, MODE_P
 
 struct StmState {
   bool valid{false};       // ya ha llegado al menos el informe 1
+  bool valid2{false};      // ya ha llegado al menos el informe 2 (ajustes)
   int16_t ts{0};           // décimas de °C
   uint8_t heat{0};
   uint8_t on{0};

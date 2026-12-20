@@ -477,14 +477,15 @@ void CointraStm::handle_instruction_(const uint8_t *data, uint8_t len) {
     s.adape = data[0x2E];
     s.adaps = data[0x2F];
     s.dts = rd16(data + 0x30);
-    s.lock = rd16(data + 0x32);
+    s.lock = data[0x32];  // un byte; el siguiente es relleno (llega 0x55)
     s.time = rd32(data + 0x34);
     s.light = data[0x38];
     s.lightt = data[0x39];
     memcpy(s.sw, data + 0x3A, 14);
     s.sw[14] = 0;
     s.p = rd16(data + 0x48);
-    s.lp = rd16(data + 0x4A);
+    s.lp = data[0x4A];  // porcentaje, un byte; el siguiente es relleno
+    s.valid2 = true;
     this->notify_();
   } else {
     ESP_LOGI(TAG, "Instruccion %u del STM32 (sin tratar)", (unsigned) instr);

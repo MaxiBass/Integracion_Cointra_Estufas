@@ -71,6 +71,18 @@ sensor:
     name: Señal WiFi
     update_interval: 60s
 
+number:
+  - platform: cointra_stm
+    brightness:
+      name: Brillo de pantalla
+    brightness_duration:
+      name: Duración del brillo
+
+switch:
+  - platform: cointra_stm
+    keypad_lock:
+      name: Bloqueo de teclado
+
 button:
   - platform: template
     name: Pedir variables al STM32

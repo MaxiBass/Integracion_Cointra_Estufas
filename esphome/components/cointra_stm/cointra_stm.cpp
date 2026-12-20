@@ -161,6 +161,7 @@ void CointraStm::process_tx_() {
       ESP_LOGW(TAG, "Sin ACK del STM32 para 0x%02X tras %u intentos", this->tx_queue_.front().type, MAX_TRIES);
       this->tx_queue_.pop_front();
       this->tx_waiting_ = false;
+      this->tx_tries_ = 0;  // la trama siguiente empieza con todos sus intentos
       this->tx_last_done_ = now;
       return;
     }
@@ -194,6 +195,7 @@ void CointraStm::set_var(uint8_t index, uint32_t value, uint8_t size) {
   // El STM32 no repite el informe tras un SET_VAR: se refleja ya el valor pedido.
   this->apply_var_(index, d.data() + 8, size);
   this->notify_();
+  this->refresh_soon_();
 }
 
 void CointraStm::set_comfort_temperature(float celsius) {
@@ -211,6 +213,15 @@ void CointraStm::set_comfort_temperature(float celsius) {
   this->enqueue_(MSG_SET_VAR, d);
   this->state_.tc = (int16_t) (half * 5);
   this->notify_();
+  this->refresh_soon_();
+}
+
+void CointraStm::refresh_soon_() {
+  // Tras una orden se piden las variables sin esperar al refresco periodico: una vez
+  // enseguida y otra algo despues, por si la resistencia tarda en conectar. Con varias
+  // ordenes seguidas, cada una vuelve a empezar la cuenta.
+  this->set_timeout("refresco_1", 1500, [this]() { this->request_vars(); });
+  this->set_timeout("refresco_2", 8000, [this]() { this->request_vars(); });
 }
 
 void CointraStm::request_vars() {

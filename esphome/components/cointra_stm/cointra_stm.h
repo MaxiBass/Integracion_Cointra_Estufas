@@ -144,6 +144,7 @@ class CointraStm : public Component, public uart::UARTDevice {
   void handle_instruction_(const uint8_t *data, uint8_t len);
   void apply_var_(uint8_t index, const uint8_t *v, uint8_t len);
   void notify_();
+  void refresh_soon_();
   uint32_t now_unix_();
 
   void send_esp_init_info_();

@@ -93,8 +93,10 @@ montado con el radiador desenchufado. Nunca un cable que salga fuera. GPIO0 es p
 arranque: si está pulsado al dar la luz, la placa no arranca hasta soltarlo.
 
 Hubo tres reinicios por software de la placa al apagar con el pulsador poco después de
-encender, sin causa encontrada; luego no se repitió. El ejemplo incluye un sensor con el
-motivo del último reinicio.
+encender, sin causa encontrada; luego no se repitió. El ejemplo incluye dos sensores: el
+motivo del último reinicio y la hora de arranque. Hacen falta los dos, porque ESPHome no
+borra el último motivo que guardó: tras una actualización por red, un reinicio por software
+posterior seguiría saliendo como «Reboot request from esphome.ota».
 
 ## Antes de instalarlo
 

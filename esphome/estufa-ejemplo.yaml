@@ -76,6 +76,11 @@ sensor:
   - platform: wifi_signal
     name: Señal WiFi
     update_interval: 60s
+  # Hora a la que arranco la placa. El motivo del reinicio no basta: ESPHome no borra el
+  # ultimo que guardo y puede repetirlo tras un reinicio posterior.
+  - platform: uptime
+    type: timestamp
+    name: Arranque de la placa
 
 binary_sensor:
   - platform: cointra_stm
@@ -142,7 +147,7 @@ text_sensor:
 #         then:
 #           - event.trigger: {id: evento_pulsador, event_type: doble}
 #       - timing:
-#           - ON for at most 0.6s
+#           - ON for at most 0.95s
 #           - OFF for at least 0.4s
 #         then:
 #           - climate.control:

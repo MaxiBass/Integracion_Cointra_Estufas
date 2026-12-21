@@ -85,18 +85,20 @@ uint32_t CointraStm::now_unix_() {
 }
 
 void CointraStm::loop() {
-  const uint32_t now = millis();
-
-  if (this->rx_step_ != RX_SYNC && now - this->rx_last_byte_ > RX_BYTE_TIMEOUT_MS) {
-    ESP_LOGW(TAG, "Trama a medias descartada");
-    this->rx_step_ = RX_SYNC;
-  }
   while (this->available()) {
     uint8_t b;
     if (!this->read_byte(&b))
       break;
-    this->rx_last_byte_ = now;
+    this->rx_last_byte_ = millis();
     this->handle_byte_(b);
+  }
+  // La hora se toma despues de leer: las tramas recibidas ponen a cero varias de estas
+  // cuentas. Y una trama solo se da por cortada con el bufer ya vacio: si el bucle se
+  // retrasa a mitad de una, el resto puede estar esperando ahi.
+  const uint32_t now = millis();
+  if (this->rx_step_ != RX_SYNC && now - this->rx_last_byte_ > RX_BYTE_TIMEOUT_MS) {
+    ESP_LOGW(TAG, "Trama a medias descartada");
+    this->rx_step_ = RX_SYNC;
   }
 
   // Estado del WiFi: el original lo manda cada 30 s (el STM32 pinta el icono con él).
@@ -106,8 +108,9 @@ void CointraStm::loop() {
     this->send_wifi_status_();
   }
   // Hora: en cuanto la haya, y después una vez por hora.
-  if (this->init_done_ && this->now_unix_() != 0 &&
-      (!this->time_sent_ || now - this->last_time_sent_ > 3600000UL)) {
+  // (now_unix_ calcula la hora local: se deja para el final para no hacerlo en cada vuelta).
+  if (this->init_done_ && (!this->time_sent_ || now - this->last_time_sent_ > 3600000UL) &&
+      this->now_unix_() != 0) {
     this->send_time_();
   }
   // Refresco periódico de todas las variables.
@@ -377,12 +380,13 @@ void CointraStm::handle_frame_(uint8_t type, const uint8_t *data, uint8_t len) {
   switch (type) {
     case MSG_STM_INIT_INFO:
       ESP_LOGI(TAG, "El STM32 se ha presentado");
-      if (!this->init_done_) {
-        this->init_done_ = true;
-        this->last_wifi_status_ = millis();
-        this->request_vars();
-        this->send_wifi_status_();
-      }
+      // Tambien si se vuelve a presentar (se ha reiniciado el solo): se le manda todo otra
+      // vez, y la hora en cuanto pase por loop().
+      this->init_done_ = true;
+      this->time_sent_ = false;
+      this->last_wifi_status_ = millis();
+      this->request_vars();
+      this->send_wifi_status_();
       break;
     case MSG_WIFI_STATUS_REQ:
       this->send_wifi_status_();
@@ -435,12 +439,13 @@ void CointraStm::apply_var_(uint8_t index, const uint8_t *v, uint8_t len) {
     case VAR_ADAPE: s.adape = u8(); break;
     case VAR_ADAPS: s.adaps = u8(); break;
     case VAR_DTS: s.dts = u16(); break;
-    case VAR_LOCK: s.lock = u16(); break;
+    // Bloqueo y limite: un byte; en los informes el siguiente es relleno (0x55).
+    case VAR_LOCK: s.lock = u8(); break;
     case VAR_TIME: s.time = u32(); break;
     case VAR_LIGHT: s.light = u8(); break;
     case VAR_LIGHTT: s.lightt = u8(); break;
     case VAR_P: s.p = u16(); break;
-    case VAR_LP: s.lp = u16(); break;
+    case VAR_LP: s.lp = u8(); break;
     default: break;
   }
 }
@@ -458,6 +463,10 @@ void CointraStm::handle_set_var_(const uint8_t *data, uint8_t len) {
     return;
   this->apply_var_((uint8_t) index, data + 8, len - 8);
   this->notify_();
+  // Un ajuste tocado en el teclado: se confirma con los informes sin esperar al refresco.
+  // Las variables que el STM32 cambia por su cuenta no lo necesitan.
+  if (index != VAR_TS && index != VAR_HEAT && index != VAR_TSET && index != VAR_TIME)
+    this->refresh_soon_();
 }
 
 void CointraStm::handle_instruction_(const uint8_t *data, uint8_t len) {

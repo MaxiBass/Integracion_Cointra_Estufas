@@ -152,11 +152,26 @@ text_sensor:
 #       - timing:
 #           - ON for at least 1s
 #         then:
+#           - lambda: id(larga_en_curso) = true;
 #           - event.trigger: {id: evento_pulsador, event_type: larga}
+#     # «soltar» llega al levantar el dedo tras una larga: sirve para regular
+#     # (por ejemplo, subir una luz mientras se mantiene y pararla al soltar).
+#     on_release:
+#       - if:
+#           condition:
+#             lambda: return id(larga_en_curso);
+#           then:
+#             - lambda: id(larga_en_curso) = false;
+#             - event.trigger: {id: evento_pulsador, event_type: soltar}
+#
+# globals:
+#   - id: larga_en_curso
+#     type: bool
+#     initial_value: 'false'
 #
 # event:
 #   - platform: template
 #     id: evento_pulsador
 #     name: Pulsador
 #     device_class: button
-#     event_types: [corta, doble, larga]
+#     event_types: [corta, doble, larga, soltar]

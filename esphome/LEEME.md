@@ -79,8 +79,12 @@ del STM32.
 
 `estufa-ejemplo.yaml` trae comentado un pulsador entre **J1-4 (GPIO0) y J1-6 (GND)**:
 pulsación corta para encender o apagar desde la propia placa (funciona sin Home Assistant)
-y un evento «Pulsador» con `corta`, `doble` y `larga` para automatizaciones. La doble y la
-larga no tocan el radiador.
+y un evento «Pulsador» con `corta`, `doble`, `larga` y `soltar` para automatizaciones.
+`soltar` llega al levantar el dedo tras una larga, para regular mientras se mantiene (por
+ejemplo, una luz que sube con `brightness_move` de Zigbee2MQTT y se para al soltar;
+comprobado). La doble, la larga y `soltar` no tocan el radiador. En Home Assistant, el
+evento pasa a la última pulsación guardada al reconectarse la placa: en los disparadores,
+usa `not_from: [unavailable, unknown]`.
 
 **La masa de la placa no está aislada de la red**: medido, 110 Ω entre J1-6 y uno de los
 polos del enchufe. El pulsador y sus cables quedan a la tensión de red. Solo vale un

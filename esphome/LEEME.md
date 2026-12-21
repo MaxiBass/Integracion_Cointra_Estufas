@@ -57,8 +57,16 @@ empezar el ciclo siguiente. Un radiador de 1500 W nominales tomaba unos 1420 W.
 
 Todavía sin comprobar:
 - cómo se calcula la consigna en eco;
-- el aviso de ventana abierta con una ventana de verdad;
-- el contenido exacto de «estado del WiFi» (el icono de la pantalla).
+- el aviso de ventana abierta con una ventana de verdad.
+
+Estado del WiFi: si se le dice al STM32 que no hay WiFi (estado 3), invierte los colores
+de la pantalla y la deja así hasta que alguien toca un botón. Pasaba al arrancar la placa
+y en cada microcorte, así que el componente nunca lo manda: no envía nada hasta la primera
+conexión y después siempre «conectada». Un corte se ve en Home Assistant, no en la pantalla.
+
+El brillo de la pantalla (variable 28) no se aplica al momento: el STM32 lo usa la
+siguiente vez que se enciende el radiador. No sirve para encender la luz a voluntad, y no
+se ha encontrado ninguna orden para la luz de fondo ni para el pitido.
 
 El modo programa no se ofrece: sus horarios no se pueden editar desde aquí y sin ellos
 el radiador se queda en 7 °C. Si se pone en el teclado, el termostato sale sin ningún
@@ -66,6 +74,23 @@ modo y al encenderlo desde Home Assistant pasa a confort.
 
 Sin hacer: modo manual, programas semanales, contadores de energía y actualización
 del STM32.
+
+## Pulsador propio (opcional)
+
+`estufa-ejemplo.yaml` trae comentado un pulsador entre **J1-4 (GPIO0) y J1-6 (GND)**:
+pulsación corta para encender o apagar desde la propia placa (funciona sin Home Assistant)
+y un evento «Pulsador» con `corta`, `doble` y `larga` para automatizaciones. La doble y la
+larga no tocan el radiador.
+
+**La masa de la placa no está aislada de la red**: medido, 110 Ω entre J1-6 y uno de los
+polos del enchufe. El pulsador y sus cables quedan a la tensión de red. Solo vale un
+pulsador de **250 V** empotrado en la carcasa, con los bornes y el cableado dentro, y
+montado con el radiador desenchufado. Nunca un cable que salga fuera. GPIO0 es pin de
+arranque: si está pulsado al dar la luz, la placa no arranca hasta soltarlo.
+
+Hubo tres reinicios por software de la placa al apagar con el pulsador poco después de
+encender, sin causa encontrada; luego no se repitió. El ejemplo incluye un sensor con el
+motivo del último reinicio.
 
 ## Antes de instalarlo
 

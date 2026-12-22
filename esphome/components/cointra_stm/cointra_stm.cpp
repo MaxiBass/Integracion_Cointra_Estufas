@@ -291,7 +291,8 @@ void CointraStm::send_time_() {
   const uint32_t ts = this->now_unix_();
   if (ts == 0)
     return;
-  // 8 bytes: hora unix (4), [4] horario de verano, [5] huso horario (horas), resto 0.
+  // 8 bytes: hora unix UTC (4), [4] horario de verano (suma 1 h), [5] huso en CUARTOS de
+  // hora (el original lo multiplica por 900 s: +1 h = 4), resto 0.
   std::vector<uint8_t> d(8, 0);
   wr32(d, 0, ts);
   time_t t = (time_t) ts;
@@ -299,12 +300,14 @@ void CointraStm::send_time_() {
   localtime_r(&t, &lt);
   struct tm gt;
   gmtime_r(&t, &gt);
-  int off = (lt.tm_hour - gt.tm_hour + 24) % 24;
-  if (off > 12)
-    off -= 24;
+  int days = lt.tm_yday - gt.tm_yday;
+  if (lt.tm_year != gt.tm_year)
+    days = lt.tm_year > gt.tm_year ? 1 : -1;
   const bool dst = lt.tm_isdst > 0;
+  const int minutes = (days * 24 + lt.tm_hour - gt.tm_hour) * 60 + lt.tm_min - gt.tm_min - (dst ? 60 : 0);
   d[4] = dst ? 1 : 0;
-  d[5] = (uint8_t) (int8_t) (dst ? off - 1 : off);
+  d[5] = (uint8_t) (int8_t) (minutes / 15);
+  ESP_LOGD(TAG, "Hora enviada: %02d:%02d (huso %d min, verano %s)", lt.tm_hour, lt.tm_min, minutes, YESNO(dst));
   this->enqueue_(MSG_SET_TIME, d);
   this->time_sent_ = true;
   this->last_time_sent_ = millis();

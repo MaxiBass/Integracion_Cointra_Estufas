@@ -57,13 +57,19 @@ empezar el ciclo siguiente. Un radiador de 1500 W nominales tomaba unos 1420 W.
 
 Todavía sin comprobar:
 - cómo se calcula la consigna en eco;
-- los números de las órdenes de cambio de modo: salen del programa original, no se han visto llegar;
+- los números exactos de las órdenes de cambio de modo, que salen del programa original;
 - el aviso de ventana abierta con una ventana de verdad.
 
-Cambios hechos en el teclado: encender y apagar se ve al momento. Un cambio de modo llega,
-según el programa original, como una orden (`SET_INSTRUCTION`) y no como variable: 3 ajustes,
-4 manual, 5 antihielo, 6 eco, 7 confort, 8 programa, 10 horarios y 11 «EH» (1 y 2 son los
-informes). El componente no interpreta lo que traen: pide los informes enseguida.
+Cambios hechos en el teclado: encender, apagar y quitar el bloqueo (mantener ▲ y ▼ dos
+segundos) se ven al momento, porque el STM32 manda la variable. Un cambio de modo llega,
+según el programa original, como una orden (`SET_INSTRUCTION`): 3 ajustes, 4 manual,
+5 antihielo, 6 eco, 7 confort, 8 programa, 10 horarios y 11 «EH» (1 y 2 son los informes).
+El componente no interpreta lo que traen: pide los informes y se ve en un par de segundos.
+No hay ningún mensaje de «tecla pulsada».
+
+Hora: `SET_TIME` lleva la hora unix en UTC, el horario de verano en el byte 4 (suma una hora)
+y el huso en el byte 5, en **cuartos de hora** (+1 h = 4). La pantalla enseña la suma. Mandar
+las horas enteras deja el reloj 45 minutos atrasado en España.
 
 Estado del WiFi: si se le dice al STM32 que no hay WiFi (estado 3), invierte los colores
 de la pantalla y la deja así hasta que alguien toca un botón. Pasaba al arrancar la placa

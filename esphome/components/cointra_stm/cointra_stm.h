@@ -79,6 +79,9 @@ enum Var : uint8_t {
 
 enum Mode : uint8_t { MODE_ANTIFROST = 1, MODE_ECO = 2, MODE_COMFORT = 3, MODE_PROGRAM = 4 };
 
+// Enlace con el STM32: todavia sin saber (no ha informado), bien o perdido.
+enum LinkState : uint8_t { LINK_UNKNOWN, LINK_OK, LINK_LOST };
+
 struct StmState {
   bool valid{false};       // ya ha llegado al menos el informe 1
   bool valid2{false};      // ya ha llegado al menos el informe 2 (ajustes)
@@ -118,6 +121,8 @@ class CointraStm : public Component, public uart::UARTDevice {
   void set_log_frames(bool v) { this->log_frames_ = v; }
 
   const StmState &state() const { return this->state_; }
+  // LINK_LOST: varios refrescos seguidos sin informe; lo que se muestra ya no es fiable.
+  LinkState link() const { return this->link_; }
   void add_on_state_callback(std::function<void()> &&cb) { this->callbacks_.push_back(std::move(cb)); }
 
   // Cambia una variable del STM32 (mensaje SET_VAR). size = 1, 2 o 4 bytes.
@@ -136,14 +141,15 @@ class CointraStm : public Component, public uart::UARTDevice {
     std::vector<uint8_t> data;
   };
 
-  void enqueue_(uint8_t type, const std::vector<uint8_t> &data);
+  // false si no cabe en la cola y se descarta.
+  bool enqueue_(uint8_t type, const std::vector<uint8_t> &data);
   void write_frame_(uint8_t type, const uint8_t *data, uint8_t len);
   void process_tx_();
   void handle_byte_(uint8_t b);
   void handle_frame_(uint8_t type, const uint8_t *data, uint8_t len);
   void handle_set_var_(const uint8_t *data, uint8_t len);
   void handle_instruction_(const uint8_t *data, uint8_t len);
-  void apply_var_(uint8_t index, const uint8_t *v, uint8_t len);
+  static void apply_var_(StmState &s, uint8_t index, const uint8_t *v, uint8_t len);
   void notify_();
   void refresh_soon_();
   uint32_t now_unix_();
@@ -168,7 +174,10 @@ class CointraStm : public Component, public uart::UARTDevice {
   uint32_t tx_sent_at_{0};
   uint32_t tx_last_done_{0};
 
-  StmState state_;
+  StmState state_;     // lo que se muestra: lo informado y, encima, las ordenes recien dadas
+  StmState reported_;  // solo lo informado por el STM32: a esto se vuelve si una orden no llega
+  LinkState link_{LINK_UNKNOWN};
+  uint32_t last_report_{0};
   std::vector<std::function<void()>> callbacks_;
 #ifdef USE_TIME
   time::RealTimeClock *time_{nullptr};

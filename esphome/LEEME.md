@@ -12,6 +12,11 @@ confort, cambio de modo, sonda y «calentando»). Sigue siendo experimental.**
 - Termostato (`climate`): encender y apagar, consigna de confort, temperatura de la
   sonda, si está calentando y el modo (confort, eco, antihielo).
 - Sensores de código de error, potencia nominal y potencia estimada.
+- Aviso de avería del enlace (`no_response`): se enciende si el STM32 lleva tres refrescos
+  seguidos sin informar (con `refresh_interval: 60s`, unos 3 minutos). Mientras dura, la
+  temperatura, «calentando», la ventana, el código de error y la potencia estimada salen
+  como desconocidos. Conviene una automatización que avise: el modo del termostato no se
+  puede dejar en blanco y se queda en lo último que se supo.
 - `id(stm).set_var(numero, valor, bytes)` para cambiar cualquier otra variable desde
   una lambda, y `id(stm).request_vars()` para pedir todas.
 - Con `log_frames: true` (apagado por defecto) vuelca en el log cada mensaje enviado y recibido.
@@ -70,6 +75,21 @@ No hay ningún mensaje de «tecla pulsada».
 La orden 11 («EH») no viene del teclado: la manda el STM32 por su cuenta con el consumo de la
 última hora. Según el programa original lleva la hora del dato (4 bytes), la energía (2, en
 Wh) y la temperatura (2). Se ha visto llegar, pero el componente todavía no la usa.
+
+Órdenes sin confirmar: cada orden se manda hasta tres veces, una cada medio segundo. El
+componente enseña el valor pedido sin esperar y, si el STM32 no la confirma, vuelve a enseñar
+lo último que este informó; así no sale «apagado» un radiador al que no le ha llegado la
+orden. Una orden perdida no se repite después. Si lo que falta son los informes, salta
+`no_response`: cuenta el informe y no cualquier mensaje, porque un STM32 que confirma pero no
+informa tampoco sirve.
+
+Probado en un radiador real cortando el enlace por dentro del ESP32, sin tocar la placa. Con
+el corte en los dos sentidos, «encender» se vio 1,4 s y volvió a «apagado». Con el ESP sin
+oír al STM32, el aviso saltó a los 190 s y se quitó a los 2 s de restaurarlo; en ese tiempo
+el STM32 no aplicó una orden de brillo que sí podía oír. Al volver manda de golpe los
+informes pendientes, pero los rellena al enviarlos: no son datos viejos. El resto de casos
+(mudo desde el arranque, que confirma pero no informa, ruido y cortes cortos) se ha ensayado
+con un STM32 simulado.
 
 Hora: `SET_TIME` lleva la hora unix en UTC, el horario de verano en el byte 4 (suma una hora)
 y el huso en el byte 5, en **cuartos de hora** (+1 h = 4). La pantalla enseña la suma. Mandar

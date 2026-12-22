@@ -56,12 +56,14 @@ class CointraBinarySensors : public Component {
   void set_parent(CointraStm *parent) { this->parent_ = parent; }
   void set_heating_sensor(binary_sensor::BinarySensor *s) { this->heating_ = s; }
   void set_open_window_sensor(binary_sensor::BinarySensor *s) { this->open_window_ = s; }
+  void set_no_response_sensor(binary_sensor::BinarySensor *s) { this->no_response_ = s; }
   void setup() override;
 
  protected:
   CointraStm *parent_{nullptr};
   binary_sensor::BinarySensor *heating_{nullptr};
   binary_sensor::BinarySensor *open_window_{nullptr};
+  binary_sensor::BinarySensor *no_response_{nullptr};
 };
 #endif
 

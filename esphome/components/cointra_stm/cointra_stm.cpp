@@ -22,6 +22,9 @@ static const uint32_t TX_GAP_MS = 60;
 static const uint8_t MAX_TRIES = 3;
 static const uint32_t RX_BYTE_TIMEOUT_MS = 200;
 static const uint32_t WIFI_STATUS_INTERVAL_MS = 30000;
+// Refrescos seguidos sin informe para dar el enlace por perdido, y margen para los reintentos.
+static const uint8_t LINK_LOST_REFRESHES = 3;
+static const uint32_t LINK_LOST_MARGIN_MS = 10000;
 
 // Carga fija de MSG_GET_VAR_REQ, tal cual la manda el firmware original.
 static const uint8_t GET_VAR_REQ[16] = {0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
@@ -64,6 +67,7 @@ static inline void wr32(std::vector<uint8_t> &v, size_t pos, uint32_t x) {
 void CointraStm::setup() {
   // Igual que el firmware original: primero se presenta el ESP; el STM32 contesta
   // con MSG_STM_INIT_INFO y entonces se le piden las variables.
+  this->last_report_ = millis();  // el plazo para informar cuenta desde el arranque
   this->send_esp_init_info_();
 }
 
@@ -117,6 +121,14 @@ void CointraStm::loop() {
   if (this->init_done_ && this->refresh_interval_ != 0 && now - this->last_refresh_ > this->refresh_interval_) {
     this->request_vars();
   }
+  // Varios refrescos sin informe: lo que se muestra ya no es fiable y hay que decirlo. Cuenta
+  // el informe y no cualquier trama: un STM32 que confirma pero no informa tampoco sirve.
+  if (this->refresh_interval_ != 0 && this->link_ != LINK_LOST &&
+      now - this->last_report_ > LINK_LOST_REFRESHES * this->refresh_interval_ + LINK_LOST_MARGIN_MS) {
+    this->link_ = LINK_LOST;
+    ESP_LOGE(TAG, "El STM32 no contesta: %u s sin informes", (unsigned) ((now - this->last_report_) / 1000));
+    this->notify_();
+  }
   // Si el STM32 no se ha presentado, se insiste cada 5 s.
   if (!this->init_done_ && now - this->last_init_sent_ > 5000) {
     this->send_esp_init_info_();
@@ -127,16 +139,17 @@ void CointraStm::loop() {
 
 // ---------------------------------------------------------------- envío
 
-void CointraStm::enqueue_(uint8_t type, const std::vector<uint8_t> &data) {
+bool CointraStm::enqueue_(uint8_t type, const std::vector<uint8_t> &data) {
   if (data.size() > MAX_DATA) {
     ESP_LOGE(TAG, "Trama 0x%02X demasiado larga (%u)", type, (unsigned) data.size());
-    return;
+    return false;
   }
   if (this->tx_queue_.size() >= 24) {
     ESP_LOGW(TAG, "Cola de envio llena; se descarta 0x%02X", type);
-    return;
+    return false;
   }
   this->tx_queue_.push_back(Frame{type, data});
+  return true;
 }
 
 void CointraStm::write_frame_(uint8_t type, const uint8_t *data, uint8_t len) {
@@ -162,11 +175,18 @@ void CointraStm::process_tx_() {
     if (now - this->tx_sent_at_ < ACK_TIMEOUT_MS)
       return;
     if (this->tx_tries_ >= MAX_TRIES) {
+      const bool order = this->tx_queue_.front().type == MSG_SET_VAR;
       ESP_LOGW(TAG, "Sin ACK del STM32 para 0x%02X tras %u intentos", this->tx_queue_.front().type, MAX_TRIES);
       this->tx_queue_.pop_front();
       this->tx_waiting_ = false;
       this->tx_tries_ = 0;  // la trama siguiente empieza con todos sus intentos
       this->tx_last_done_ = now;
+      if (order) {
+        // set_var ya habia mostrado el valor pedido, pero la orden no ha llegado.
+        ESP_LOGW(TAG, "Orden perdida: se vuelve a mostrar lo ultimo que informo el STM32");
+        this->state_ = this->reported_;
+        this->notify_();
+      }
       return;
     }
     this->tx_waiting_ = false;  // reintento
@@ -195,9 +215,11 @@ void CointraStm::set_var(uint8_t index, uint32_t value, uint8_t size) {
   for (uint8_t i = 0; i < size; i++)
     d[8 + i] = (value >> (8 * i)) & 0xFF;
   ESP_LOGI(TAG, "SET_VAR %u = %u", index, (unsigned) value);
-  this->enqueue_(MSG_SET_VAR, d);
-  // El STM32 no repite el informe tras un SET_VAR: se refleja ya el valor pedido.
-  this->apply_var_(index, d.data() + 8, size);
+  if (!this->enqueue_(MSG_SET_VAR, d))
+    return;
+  // El STM32 no repite el informe tras un SET_VAR: se refleja ya el valor pedido. Si al
+  // final no lo confirma, process_tx_ lo deshace.
+  apply_var_(this->state_, index, d.data() + 8, size);
   this->notify_();
   this->refresh_soon_();
 }
@@ -224,7 +246,8 @@ void CointraStm::set_temperature(Var index, float celsius) {
   d[8] = half & 0xFF;
   d[9] = half >> 8;
   ESP_LOGI(TAG, "Temperatura %.1f C (SET_VAR %u = %u)", celsius, index, half);
-  this->enqueue_(MSG_SET_VAR, d);
+  if (!this->enqueue_(MSG_SET_VAR, d))
+    return;
   *field = (int16_t) (half * 5);
   this->notify_();
   this->refresh_soon_();
@@ -418,8 +441,7 @@ void CointraStm::handle_frame_(uint8_t type, const uint8_t *data, uint8_t len) {
   }
 }
 
-void CointraStm::apply_var_(uint8_t index, const uint8_t *v, uint8_t len) {
-  StmState &s = this->state_;
+void CointraStm::apply_var_(StmState &s, uint8_t index, const uint8_t *v, uint8_t len) {
   auto u8 = [&]() -> uint8_t { return len >= 1 ? v[0] : 0; };
   auto u16 = [&]() -> uint16_t { return len >= 2 ? rd16(v) : u8(); };
   auto u32 = [&]() -> uint32_t { return len >= 4 ? rd32(v) : u16(); };
@@ -464,7 +486,8 @@ void CointraStm::handle_set_var_(const uint8_t *data, uint8_t len) {
            hex(data + 8, len - 8));
   if (index > 0xFF)
     return;
-  this->apply_var_((uint8_t) index, data + 8, len - 8);
+  for (StmState *s : {&this->state_, &this->reported_})
+    apply_var_(*s, (uint8_t) index, data + 8, len - 8);
   this->notify_();
   // Un ajuste tocado en el teclado: se confirma con los informes sin esperar al refresco.
   // Las variables que el STM32 cambia por su cuenta no lo necesitan.
@@ -476,46 +499,55 @@ void CointraStm::handle_instruction_(const uint8_t *data, uint8_t len) {
   if (len < 8)
     return;
   const uint32_t instr = rd32(data + 4);
-  StmState &s = this->state_;
   if (instr == 1) {  // INSTRUCTION_REPORT_VAR_1: 8 + 72 bytes
     if (len < 0x20) {
       ESP_LOGW(TAG, "Informe 1 corto (%u)", len);
       return;
     }
-    s.ts = (int16_t) rd16(data + 0x08);
-    s.heat = data[0x0A];
-    s.on = data[0x0B];
-    s.easy = data[0x0C];
-    s.mode = data[0x0D];
-    s.tc = (int16_t) rd16(data + 0x0E);
-    s.dte = (int16_t) rd16(data + 0x10);
-    s.ta = (int16_t) rd16(data + 0x12);
-    s.mend = rd32(data + 0x14);
-    s.tm = (int16_t) rd16(data + 0x18);
-    s.man = rd16(data + 0x1A);
-    s.tset = (int16_t) rd16(data + 0x1C);
-    s.err = rd16(data + 0x1E);
-    s.valid = true;
+    for (StmState *st : {&this->state_, &this->reported_}) {
+      StmState &s = *st;
+      s.ts = (int16_t) rd16(data + 0x08);
+      s.heat = data[0x0A];
+      s.on = data[0x0B];
+      s.easy = data[0x0C];
+      s.mode = data[0x0D];
+      s.tc = (int16_t) rd16(data + 0x0E);
+      s.dte = (int16_t) rd16(data + 0x10);
+      s.ta = (int16_t) rd16(data + 0x12);
+      s.mend = rd32(data + 0x14);
+      s.tm = (int16_t) rd16(data + 0x18);
+      s.man = rd16(data + 0x1A);
+      s.tset = (int16_t) rd16(data + 0x1C);
+      s.err = rd16(data + 0x1E);
+      s.valid = true;
+    }
+    this->last_report_ = millis();
+    if (this->link_ == LINK_LOST)
+      ESP_LOGI(TAG, "El STM32 vuelve a informar");
+    this->link_ = LINK_OK;
     this->notify_();
   } else if (instr == 2) {  // INSTRUCTION_REPORT_VAR_2: 8 + 68 bytes
     if (len < 0x4C) {
       ESP_LOGW(TAG, "Informe 2 corto (%u)", len);
       return;
     }
-    s.wine = data[0x2C];
-    s.wins = data[0x2D];
-    s.adape = data[0x2E];
-    s.adaps = data[0x2F];
-    s.dts = rd16(data + 0x30);
-    s.lock = data[0x32];  // un byte; el siguiente es relleno (llega 0x55)
-    s.time = rd32(data + 0x34);
-    s.light = data[0x38];
-    s.lightt = data[0x39];
-    memcpy(s.sw, data + 0x3A, 14);
-    s.sw[14] = 0;
-    s.p = rd16(data + 0x48);
-    s.lp = data[0x4A];  // porcentaje, un byte; el siguiente es relleno
-    s.valid2 = true;
+    for (StmState *st : {&this->state_, &this->reported_}) {
+      StmState &s = *st;
+      s.wine = data[0x2C];
+      s.wins = data[0x2D];
+      s.adape = data[0x2E];
+      s.adaps = data[0x2F];
+      s.dts = rd16(data + 0x30);
+      s.lock = data[0x32];  // un byte; el siguiente es relleno (llega 0x55)
+      s.time = rd32(data + 0x34);
+      s.light = data[0x38];
+      s.lightt = data[0x39];
+      memcpy(s.sw, data + 0x3A, 14);
+      s.sw[14] = 0;
+      s.p = rd16(data + 0x48);
+      s.lp = data[0x4A];  // porcentaje, un byte; el siguiente es relleno
+      s.valid2 = true;
+    }
     this->notify_();
   } else {
     // Al cambiar de modo en el teclado el STM32 no manda la variable, sino una orden:

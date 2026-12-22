@@ -83,7 +83,9 @@ void CointraClimate::update_() {
   } else {
     this->action = s.heat ? climate::CLIMATE_ACTION_HEATING : climate::CLIMATE_ACTION_IDLE;
   }
-  this->current_temperature = s.ts / 10.0f;
+  // Sin respuesta del STM32 no se sabe la temperatura: mejor ninguna que una vieja. El modo
+  // no se puede dejar en blanco: se queda en lo ultimo que informo.
+  this->current_temperature = this->parent_->link() == LINK_LOST ? NAN : s.ts / 10.0f;
 
   float target = NAN;
   switch (s.mode) {
@@ -116,32 +118,49 @@ void CointraClimate::update_() {
 
 #ifdef USE_SENSOR
 static void publish_if_changed(sensor::Sensor *s, float v) {
-  if (s != nullptr && (!s->has_state() || s->state != v))
-    s->publish_state(v);
+  if (s == nullptr)
+    return;
+  if (s->has_state() && (s->state == v || (std::isnan(s->state) && std::isnan(v))))
+    return;
+  s->publish_state(v);
 }
 
 void CointraSensors::setup() {
   this->parent_->add_on_state_callback([this]() {
     const StmState &s = this->parent_->state();
+    const bool lost = this->parent_->link() == LINK_LOST;  // sin respuesta: desconocido
     if (s.valid)
-      publish_if_changed(this->error_, s.err);
+      publish_if_changed(this->error_, lost ? NAN : s.err);
     if (s.valid2)
       publish_if_changed(this->nominal_power_, s.p);
     // Estimacion, no medida: potencia nominal por el limite, solo mientras calienta.
     if (s.valid && s.valid2)
-      publish_if_changed(this->estimated_power_, s.on && s.heat ? s.p * s.lp / 100.0f : 0.0f);
+      publish_if_changed(this->estimated_power_, lost ? NAN : s.on && s.heat ? s.p * s.lp / 100.0f : 0.0f);
   });
 }
 #endif
 
 #ifdef USE_BINARY_SENSOR
+static void publish_or_invalidate(binary_sensor::BinarySensor *b, bool known, bool v) {
+  if (b == nullptr)
+    return;
+  if (known) {
+    b->publish_state(v);
+  } else if (b->has_state()) {
+    b->invalidate_state();
+  }
+}
+
 void CointraBinarySensors::setup() {
   this->parent_->add_on_state_callback([this]() {
     const StmState &s = this->parent_->state();
-    if (s.valid && this->heating_ != nullptr)
-      this->heating_->publish_state(s.on && s.heat);
-    if (s.valid2 && this->open_window_ != nullptr)
-      this->open_window_->publish_state(s.wins != 0);
+    const LinkState link = this->parent_->link();
+    if (link != LINK_UNKNOWN && this->no_response_ != nullptr)
+      this->no_response_->publish_state(link == LINK_LOST);
+    if (s.valid)
+      publish_or_invalidate(this->heating_, link != LINK_LOST, s.on && s.heat);
+    if (s.valid2)
+      publish_or_invalidate(this->open_window_, link != LINK_LOST, s.wins != 0);
   });
 }
 #endif

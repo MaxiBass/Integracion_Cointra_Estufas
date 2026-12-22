@@ -88,6 +88,9 @@ binary_sensor:
       name: Calentando
     open_window:
       name: Ventana abierta
+    # El STM32 lleva tres refrescos sin informar (unos 3 min): lo que se ve no es fiable.
+    no_response:
+      name: Sin respuesta
 
 number:
   - platform: cointra_stm

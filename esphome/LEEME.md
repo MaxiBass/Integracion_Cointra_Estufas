@@ -63,9 +63,13 @@ Todavía sin comprobar:
 Cambios hechos en el teclado: encender, apagar y quitar el bloqueo (mantener ▲ y ▼ dos
 segundos) se ven al momento, porque el STM32 manda la variable. Un cambio de modo llega,
 según el programa original, como una orden (`SET_INSTRUCTION`): 3 ajustes, 4 manual,
-5 antihielo, 6 eco, 7 confort, 8 programa, 10 horarios y 11 «EH» (1 y 2 son los informes).
-El componente no interpreta lo que traen: pide los informes y se ve en un par de segundos.
+5 antihielo, 6 eco, 7 confort, 8 programa y 10 horarios (1 y 2 son los informes). El
+componente no interpreta lo que traen: pide los informes y se ve en un par de segundos.
 No hay ningún mensaje de «tecla pulsada».
+
+La orden 11 («EH») no viene del teclado: la manda el STM32 por su cuenta con el consumo de la
+última hora. Según el programa original lleva la hora del dato (4 bytes), la energía (2, en
+Wh) y la temperatura (2). Se ha visto llegar, pero el componente todavía no la usa.
 
 Hora: `SET_TIME` lleva la hora unix en UTC, el horario de verano en el byte 4 (suma una hora)
 y el huso en el byte 5, en **cuartos de hora** (+1 h = 4). La pantalla enseña la suma. Mandar

@@ -515,7 +515,12 @@ void CointraStm::handle_instruction_(const uint8_t *data, uint8_t len) {
     s.valid2 = true;
     this->notify_();
   } else {
-    ESP_LOGI(TAG, "Instruccion %u del STM32 (sin tratar)", (unsigned) instr);
+    // Al cambiar de modo en el teclado el STM32 no manda la variable, sino una orden:
+    // 3 ajustes, 4 manual, 5 antihielo, 6 eco, 7 confort, 8 programa, 10 horarios, 11 EH
+    // (numeros sacados del firmware original). No se interpreta la carga: se piden los
+    // informes para verlo enseguida, sin esperar al refresco periodico.
+    ESP_LOGI(TAG, "Orden %u del STM32: se piden las variables", (unsigned) instr);
+    this->refresh_soon_();
   }
 }
 
